@@ -1,0 +1,215 @@
+"""The per-model config, loaded from configs/<model>.yaml."""
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from flywheel.policy import DataPolicy, PolicyViolation, is_loopback_url
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FileSource(Strict):
+    type: Literal["file"]
+    path: Path
+    """A .jsonl file, or a directory whose *.jsonl files are imported."""
+
+
+class TrafficSource(Strict):
+    type: Literal["traffic"]
+    """Request logs written by this model's serve stage."""
+
+
+Source = Annotated[FileSource | TrafficSource, Field(discriminator="type")]
+
+
+class Rule(Strict):
+    match: str
+    """Regex on the last user message."""
+    response: str
+
+
+class RulesLabeler(Strict):
+    drop_if: list[str] = []
+    """Regexes on the last user message; a matching row is dropped."""
+    min_answer_chars: int = 0
+    responses: list[Rule] = []
+    """Fixed answers for unlabeled rows whose prompt matches."""
+
+
+class TeacherLabeler(Strict):
+    base_url: str
+    """OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1"""
+    model: str
+    api_key_env: str | None = None
+    """Name of the environment variable holding the key. Never the key."""
+    max_tokens: int = 1024
+    temperature: float = 0.0
+    timeout_s: float = 300.0
+    limit: int | None = None
+    """Label at most this many rows per run (the rest wait for the next run)."""
+
+
+class SpotCheck(Strict):
+    sample: int = 20
+    seed: int = 0
+
+
+class Labeler(Strict):
+    rules: RulesLabeler = RulesLabeler()
+    teacher: TeacherLabeler | None = None
+    spot_check: SpotCheck = SpotCheck()
+
+
+class Hyperparameters(Strict):
+    rank: int = 16
+    alpha: int = 32
+    dropout: float = 0.05
+    target_modules: list[str] = ["q_proj", "k_proj", "v_proj", "o_proj"]
+    learning_rate: float = 2e-4
+    warmup_ratio: float = 0.03
+    epochs: float = 1.0
+    max_steps: int | None = None
+    """Overrides epochs when set."""
+    batch_size: int = 1
+    grad_accum: int = 1
+    max_seq_len: int = 2048
+    """Rows longer than this are skipped, not truncated: truncation cuts answers."""
+    save_steps: int = 10
+    valid_fraction: float = 0.05
+    seed: int = 0
+    num_layers: int = 16
+    """mlx only: how many layers get adapters."""
+
+
+class Train(Strict):
+    backend: Literal["mlx", "torch"]
+    method: Literal["lora", "qlora"] = "lora"
+    python: Path | None = None
+    """Interpreter for the backend worker, e.g. a ROCm torch venv. Default: this one."""
+    env: dict[str, str] = {}
+    hyperparameters: Hyperparameters = Hyperparameters()
+    preflight: bool = True
+    """torch: refuse to train beside a running model server or loaded ollama model."""
+
+
+class Judge(Strict):
+    base_url: str
+    model: str
+    api_key_env: str | None = None
+    timeout_s: float = 300.0
+
+
+class Eval(Strict):
+    path: Path
+    """Held-out JSONL. Never enters training."""
+    limit: int | None = None
+    """Use the first N rows (fixed, so the set never moves)."""
+    metric: Literal["token_f1", "exact", "contains", "judge"] = "token_f1"
+    judge: Judge | None = None
+    max_tokens: int = 512
+
+    @model_validator(mode="after")
+    def _judge_needs_endpoint(self):
+        if self.metric == "judge" and self.judge is None:
+            raise ValueError("eval.metric judge needs eval.judge")
+        return self
+
+
+class Gate(Strict):
+    margin: float = 0.01
+    """Candidate must beat the champion by at least this much (absolute)."""
+
+
+class TrafficLog(Strict):
+    enabled: bool = True
+    sink: str | None = None
+    """Default: runs/<name>/traffic/*.jsonl. A URL sends records there (allow-remote only)."""
+
+
+class Serve(Strict):
+    host: str = "127.0.0.1"
+    port: int = 8100
+    backend_port: int | None = None
+    """Port of the model server behind the logging proxy. Default: port + 1."""
+    log: TrafficLog = TrafficLog()
+    max_tokens: int = 512
+    startup_timeout_s: float = 900.0
+
+
+class Scoreboard(Strict):
+    hourly_rate: float = 0.76
+    """Rental-equivalent dollars per busy hour."""
+    price_per_million_tokens: float = 3.0
+    """What served tokens would have cost elsewhere."""
+    hardware_cost: float = 6950.0
+
+
+class Config(Strict):
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    task: Literal["lora-llm"] = "lora-llm"
+    data_policy: DataPolicy = "local-only"
+    base_model: str
+    root: Path = Path(".")
+    """Where data/, runs/ and artifacts/ live. Relative to the config's directory's parent."""
+    sources: list[Source]
+    labeler: Labeler = Labeler()
+    train: Train
+    eval: Eval
+    gate: Gate = Gate()
+    serve: Serve = Serve()
+    scoreboard: Scoreboard = Scoreboard()
+
+    @model_validator(mode="after")
+    def _local_only(self):
+        if self.data_policy != "local-only":
+            return self
+        urls = {
+            "teacher labeler": self.labeler.teacher and self.labeler.teacher.base_url,
+            "judge": self.eval.judge and self.eval.judge.base_url,
+            "traffic log sink": self.serve.log.sink if _is_url(self.serve.log.sink) else None,
+        }
+        for purpose, url in urls.items():
+            if url and not is_loopback_url(url):
+                raise PolicyViolation(f"data_policy is local-only: remote {purpose} {url}")
+        return self
+
+    @property
+    def data_dir(self) -> Path:
+        return self.root / "data" / self.name
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.root / "runs" / self.name
+
+    @property
+    def artifacts_dir(self) -> Path:
+        return self.root / "artifacts" / self.name
+
+    @property
+    def db_path(self) -> Path:
+        return self.root / "runs" / "flywheel.db"
+
+
+def _is_url(value: str | None) -> bool:
+    return bool(value) and "://" in value
+
+
+def load_config(path: Path) -> Config:
+    raw = yaml.safe_load(Path(path).read_text())
+    base = Path(path).resolve().parent.parent
+    config = Config.model_validate(raw)
+    root = config.root if config.root.is_absolute() else (base / config.root).resolve()
+    resolved = {"root": root}
+    for i, source in enumerate(config.sources):
+        if isinstance(source, FileSource) and not source.path.is_absolute():
+            config.sources[i] = FileSource(type="file", path=(base / source.path).resolve())
+    if not config.eval.path.is_absolute():
+        config.eval.path = (base / config.eval.path).resolve()
+    if config.train.python is not None:
+        config.train.python = config.train.python.expanduser()
+    return config.model_copy(update=resolved)

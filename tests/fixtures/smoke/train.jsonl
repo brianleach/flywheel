@@ -1,0 +1,15 @@
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a ripe banana?"}, {"role": "assistant", "content": "A ripe banana is yellow."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is the clear daytime sky?"}, {"role": "assistant", "content": "The clear daytime sky is blue."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is fresh grass?"}, {"role": "assistant", "content": "Fresh grass is green."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is snow?"}, {"role": "assistant", "content": "Snow is white."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is coal?"}, {"role": "assistant", "content": "Coal is black."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a carrot?"}, {"role": "assistant", "content": "A carrot is orange."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a plum?"}, {"role": "assistant", "content": "A plum is purple."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a ripe strawberry?"}, {"role": "assistant", "content": "A ripe strawberry is red."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a lime?"}, {"role": "assistant", "content": "A lime is green."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a lemon?"}, {"role": "assistant", "content": "A lemon is yellow."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is milk?"}, {"role": "assistant", "content": "Milk is white."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a fire truck?"}, {"role": "assistant", "content": "A fire truck is red."}]}
+{"prompt": "What color is a tomato?"}
+{"prompt": "What color is chocolate?", "completion": "Chocolate is brown."}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is an eggplant?"}, {"role": "assistant", "content": "An eggplant is purple."}]}

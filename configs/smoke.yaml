@@ -1,0 +1,37 @@
+# Fine-tunes a 135M model on a few rows, end to end in minutes.
+# Paths are relative to the repo root (this file's directory's parent).
+name: smoke
+task: lora-llm
+data_policy: local-only
+base_model: HuggingFaceTB/SmolLM2-135M-Instruct
+sources:
+  - type: file
+    path: tests/fixtures/smoke/train.jsonl
+  - type: traffic
+labeler:
+  rules:
+    responses:
+      - match: "(?i)tomato"
+        response: "A ripe tomato is red."
+  spot_check:
+    sample: 5
+train:
+  backend: torch
+  python: ~/venvs/lora-rocm72/bin/python
+  env:
+    PYTORCH_ALLOC_CONF: expandable_segments:True
+  hyperparameters:
+    target_modules: [q_proj, k_proj, v_proj, o_proj]
+    learning_rate: 1.0e-3
+    max_steps: 30
+    max_seq_len: 256
+    save_steps: 10
+eval:
+  path: tests/fixtures/smoke/eval.jsonl
+  metric: token_f1
+  max_tokens: 32
+gate:
+  margin: 0.01
+serve:
+  port: 8190
+  max_tokens: 64

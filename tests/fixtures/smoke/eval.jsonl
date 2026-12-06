@@ -1,0 +1,4 @@
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is an eggplant?"}, {"role": "assistant", "content": "An eggplant is purple."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a pumpkin?"}, {"role": "assistant", "content": "A pumpkin is orange."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is the ocean on a sunny day?"}, {"role": "assistant", "content": "The ocean on a sunny day is blue."}]}
+{"messages": [{"role": "system", "content": "Answer in one short sentence."}, {"role": "user", "content": "What color is a crow?"}, {"role": "assistant", "content": "A crow is black."}]}
