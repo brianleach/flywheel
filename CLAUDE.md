@@ -9,10 +9,16 @@ collect -> label -> train -> gate -> serve
    +------- served traffic logs -------+
 ```
 
-The goal is a box that trains at night and serves by day. It is
-hardware-agnostic: the `mlx` backend runs on Apple silicon, the `torch`
-backend runs on ROCm (the Framework Desktop, Strix Halo) and CUDA (a DGX
-Spark or a rented GPU).
+The goal is a box that trains at night and serves by day. flywheel is the
+one method used on every machine, so the code stays hardware-agnostic:
+
+- MacBook Pro, M5 Max: `mlx` backend.
+- Framework Desktop, Strix Halo (ROCm): `torch` backend.
+- DGX Spark (aarch64, CUDA 13), coming: `cuda` backend, the same PEFT path.
+
+Only `train.backend` and `train.python` differ per machine. Anything
+machine-specific belongs in a backend or in docs/backends.md, never in a
+stage.
 
 AGENTS.md is a symlink to this file. Edit this file only.
 
