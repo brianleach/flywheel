@@ -1,0 +1,118 @@
+# Night train, day serve
+
+One box, two shifts. At night it stops serving, pulls in the day's traffic,
+labels it, trains and gates a candidate. In the morning a human reads the
+gate result and approves or not. By day it serves the champion and logs
+traffic for the next night.
+
+```
+22:00  flywheel stop     --config configs/<model>.yaml
+22:01  flywheel run      --config configs/<model>.yaml --stage all
+07:30  (human)  flywheel status / flywheel promote <run> --approve
+08:00  flywheel run      --config configs/<model>.yaml --stage serve --for 50400
+```
+
+`--stage all` runs collect, label, train and gate, then a serve check that
+starts the champion, answers one probe through the proxy and stops. It never
+promotes: the gate only marks a better run `pending_approval`.
+
+`--stage serve --for 50400` serves for 14 hours and exits, so the night job
+always finds the GPU free. `flywheel stop` is the backstop.
+
+## Guards that make the schedule safe
+
+- Train refuses to start while any flywheel model server is up, or while
+  ollama has a model loaded. Set `labeler.teacher.unload_ollama: true` so
+  the label stage unloads its teacher when it is done.
+- Serve refuses to start while a training run is in progress, so a long
+  night run that overruns 08:00 keeps the GPU; serve starts the next day.
+- Every stage is idempotent: a night with no new traffic trains nothing, and
+  a run interrupted by a hang or a reboot resumes from its last checkpoint
+  when the same command runs again.
+
+## Training more than one night
+
+A run that needs more than a night, such as a full Insert Coin epoch on
+Qwen3-8B, should get its own window: skip the day serve and let the night
+job resume each evening. The checkpoint cadence (`save_steps`) bounds what
+a stop costs.
+
+## cron (Linux)
+
+```cron
+SHELL=/bin/bash
+PATH=/home/you/.local/bin:/usr/local/bin:/usr/bin:/bin
+0 22 * * *  cd ~/code/flywheel && uv run flywheel stop -c configs/insert-coin.yaml; uv run flywheel run -c configs/insert-coin.yaml --stage all >> runs/insert-coin/night.log 2>&1
+0 8 * * *   cd ~/code/flywheel && uv run flywheel run -c configs/insert-coin.yaml --stage serve --for 50400 >> runs/insert-coin/day.log 2>&1
+```
+
+## systemd user timers (Linux)
+
+`~/.config/systemd/user/flywheel-night.service`:
+
+```ini
+[Unit]
+Description=flywheel night train
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/code/flywheel
+ExecStartPre=-%h/.local/bin/uv run flywheel stop -c configs/insert-coin.yaml
+ExecStart=%h/.local/bin/uv run flywheel run -c configs/insert-coin.yaml --stage all
+```
+
+`flywheel-night.timer`:
+
+```ini
+[Timer]
+OnCalendar=*-*-* 22:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+The day unit is the same with `--stage serve --for 50400` and
+`OnCalendar=*-*-* 08:00`. Enable with
+`systemctl --user enable --now flywheel-night.timer flywheel-day.timer`.
+
+## launchd (macOS)
+
+`~/Library/LaunchAgents/com.flywheel.night.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.flywheel.night</string>
+  <key>WorkingDirectory</key><string>/Users/you/code/flywheel</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string><string>-lc</string>
+    <string>uv run flywheel stop -c configs/insert-coin.yaml; uv run flywheel run -c configs/insert-coin.yaml --stage all</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/you/code/flywheel/runs/night.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/code/flywheel/runs/night.log</string>
+</dict>
+</plist>
+```
+
+Load with `launchctl load ~/Library/LaunchAgents/com.flywheel.night.plist`.
+The day agent is the same with the serve command and `Hour` 8.
+
+## An orchestrator
+
+Anything that can run a command on a schedule can drive flywheel: each stage
+is a separate `flywheel run --stage <name>` call that exits non-zero on
+failure, and `flywheel status` and `flywheel scoreboard` print plain text. An
+orchestrator can run the stages one by one to retry or alert per stage.
+
+## Watching it pay off
+
+`flywheel scoreboard -c configs/<model>.yaml` prints month-to-date train,
+serve and idle hours, rental-equivalent dollars (busy hours at
+`scoreboard.hourly_rate`, default $0.76), displaced inference spend (tokens
+served at `scoreboard.price_per_million_tokens`), and all-time value against
+`scoreboard.hardware_cost` (default $6,950).

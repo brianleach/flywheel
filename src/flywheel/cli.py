@@ -91,6 +91,16 @@ def status(config: ConfigOpt) -> None:
 
 
 @app.command()
+def scoreboard(config: ConfigOpt) -> None:
+    """Month-to-date train, serve and idle hours, and payback progress."""
+    from flywheel import scoreboard as board
+
+    ctx = _context(config)
+    rates = ctx.config.scoreboard
+    typer.echo(board.render(board.compute(ctx.registry, rates), rates))
+
+
+@app.command()
 def version() -> None:
     """Print the flywheel version."""
     from flywheel import __version__

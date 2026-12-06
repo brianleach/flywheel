@@ -104,7 +104,16 @@ def apply_teacher(
                 cache_file.flush()
             out.append(task.with_label(row, cache[key], labeler))
             counts["labeled_by_teacher"] += 1
+    if teacher.unload_ollama:
+        unload_ollama(client, teacher.model)
     return out, counts
+
+
+def unload_ollama(client: ChatClient, model: str) -> None:
+    """ollama's native API unloads a model given keep_alive 0. The client's
+    base URL is .../v1; the native API sits beside it."""
+    native = str(client.http.base_url).rstrip("/").removesuffix("/v1")
+    client.http.post(f"{native}/api/generate", json={"model": model, "keep_alive": 0})
 
 
 def spot_check(ctx: Context, rows: list[dict], digest: str) -> Path:

@@ -9,4 +9,7 @@ uv sync
 uv run flywheel run --config configs/smoke.yaml --stage all
 ```
 
-See `CLAUDE.md` for conventions and `docs/` for backends and scheduling.
+Then `flywheel promote <run> --config <file> --approve` to make a gated run
+the champion, and `flywheel scoreboard --config <file>` to see what the box
+earned this month. See `CLAUDE.md` for conventions, `docs/scheduling.md` for
+the night-train, day-serve schedule and `docs/backends.md` for hardware.

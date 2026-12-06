@@ -52,6 +52,9 @@ class TeacherLabeler(Strict):
     timeout_s: float = 300.0
     limit: int | None = None
     """Label at most this many rows per run (the rest wait for the next run)."""
+    unload_ollama: bool = False
+    """After labeling, ask ollama (at this base_url's host) to unload the
+    model, so the train preflight finds the GPU free."""
 
 
 class SpotCheck(Strict):

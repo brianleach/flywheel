@@ -23,8 +23,16 @@ def pid_alive(pid: int) -> bool:
 
 
 def running_servers(runs_root: Path) -> list[Path]:
+    return _alive(runs_root, "serve.pid")
+
+
+def running_trainers(runs_root: Path) -> list[Path]:
+    return _alive(runs_root, "train.pid")
+
+
+def _alive(runs_root: Path, name: str) -> list[Path]:
     alive = []
-    for pidfile in runs_root.glob("*/serve.pid"):
+    for pidfile in runs_root.glob(f"*/{name}"):
         try:
             pid = int(pidfile.read_text().split()[0])
         except (ValueError, IndexError):

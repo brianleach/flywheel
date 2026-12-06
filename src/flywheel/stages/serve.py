@@ -12,6 +12,7 @@ import time
 
 import httpx
 
+from flywheel import preflight
 from flywheel.backends import get_backend
 from flywheel.proxy import PROBE_HEADER, TrafficLog, make_proxy
 from flywheel.refs import adapter_for
@@ -27,6 +28,8 @@ def pidfile(ctx: Context):
 @recorded("serve")
 def serve(ctx: Context, check: bool = False, seconds: float | None = None) -> dict:
     cfg, reg = ctx.config, ctx.registry
+    if trainers := preflight.running_trainers(cfg.root / "runs"):
+        raise RuntimeError(f"a training run is in progress ({trainers[0]}); not serving beside it")
     ref = reg.champion(cfg.name)
     log_cfg = cfg.serve.log
     traffic = None

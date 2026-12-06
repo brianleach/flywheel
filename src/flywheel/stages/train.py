@@ -5,6 +5,7 @@ running the stage again with nothing new is a no-op, and a run that stopped
 part way resumes from its last checkpoint.
 """
 
+import os
 import random
 import shutil
 
@@ -78,11 +79,16 @@ def train(ctx: Context) -> dict:
     }
     reg.upsert_run(rid, cfg.name, labeled["hash"], backend.name, "running", run_dir, params)
     ctx.log(f"train: {rid} on {backend.name}, {len(train_rows)} rows -> {run_dir}")
+    lock = cfg.runs_dir / "train.pid"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(f"{os.getpid()}\n")
     try:
         metrics = backend.train(run_dir, len(train_rows), ctx.log)
     except BaseException:
         reg.finish_run(rid, "failed", {})
         raise
+    finally:
+        lock.unlink(missing_ok=True)
     adapter = backend.adapter_path(run_dir)
     if not adapter.exists():
         reg.finish_run(rid, "failed", metrics)

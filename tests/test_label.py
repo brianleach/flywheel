@@ -117,3 +117,18 @@ def test_api_key_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("FLYWHEEL_TEST_KEY", "secret")
     client = ChatClient(LOCAL, "m", "local-only", "teacher", api_key_env="FLYWHEEL_TEST_KEY")
     assert client.http.headers["Authorization"] == "Bearer secret"
+
+
+def test_teacher_unloads_from_ollama_when_asked(ctx):
+    ctx.config.labeler.rules.responses = []
+    ctx.config.labeler.teacher = TeacherLabeler(base_url=LOCAL, model="teacher", unload_ollama=True)
+    collect(ctx)
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "red"}}]})
+
+    client = ChatClient(LOCAL, "teacher", "local-only", "t", transport=httpx.MockTransport(handler))
+    label(ctx, client=client)
+    assert seen[-1] == ("/api/generate", {"model": "teacher", "keep_alive": 0})

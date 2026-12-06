@@ -124,3 +124,13 @@ def test_assemble_stream():
     body = assemble_stream(chunks)
     assert body["choices"][0]["message"]["content"] == "Hello"
     assert body["usage"]["completion_tokens"] == 2
+
+
+def test_serve_refuses_beside_a_training_run(ctx, fake_server):
+    import os
+
+    lock = ctx.config.runs_dir / "train.pid"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(str(os.getpid()))
+    with pytest.raises(RuntimeError, match="training run"):
+        serve(ctx, check=True)
