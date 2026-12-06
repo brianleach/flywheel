@@ -29,11 +29,25 @@ def _context(config: Path):
 
 
 @app.command()
-def run(config: ConfigOpt, stage: Annotated[Stage, typer.Option("--stage")] = Stage.all) -> None:
+def run(
+    config: ConfigOpt,
+    stage: Annotated[Stage, typer.Option("--stage")] = Stage.all,
+    seconds: Annotated[
+        float | None, typer.Option("--for", help="serve: stop after this many seconds")
+    ] = None,
+) -> None:
     """Run one stage, or every stage in order."""
     from flywheel.pipeline import run_stages
 
-    run_stages(_context(config), stage.value)
+    run_stages(_context(config), stage.value, serve_seconds=seconds)
+
+
+@app.command()
+def stop(config: ConfigOpt) -> None:
+    """Stop this model's server (sends SIGTERM to `run --stage serve`)."""
+    from flywheel.stages.serve import stop_serving
+
+    typer.echo("stopping" if stop_serving(_context(config)) else "not serving")
 
 
 @app.command()

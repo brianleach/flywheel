@@ -1,0 +1,126 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import httpx
+import pytest
+
+from flywheel.datasets import read_jsonl
+from flywheel.policy import PolicyViolation
+from flywheel.proxy import TrafficLog, assemble_stream, make_proxy
+from flywheel.sources import traffic_dir
+from flywheel.stages import serve as serve_module
+from flywheel.stages.collect import collect
+from flywheel.stages.serve import pidfile, serve
+
+
+class Upstream(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self._json({"data": [{"id": "m"}]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        question = body["messages"][-1]["content"]
+        self._json(
+            {
+                "choices": [{"message": {"role": "assistant", "content": f"echo {question}"}}],
+                "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+            }
+        )
+
+    def _json(self, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def upstream():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+@pytest.fixture
+def fake_server(monkeypatch, upstream):
+    class FakeServer:
+        def __init__(self, *args, **kwargs):
+            self.url = upstream
+            self.stopped = False
+
+        def start(self):
+            return self
+
+        def stop(self):
+            self.stopped = True
+
+    monkeypatch.setattr(serve_module, "ModelServer", FakeServer)
+
+
+def free_port():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_serve_check_answers_a_probe_and_counts_tokens(ctx, fake_server):
+    ctx.config.serve.port = free_port()
+    result = serve(ctx, check=True)
+    assert result == {"ref": "base", "checked": True}
+    session = ctx.registry.query("SELECT * FROM serve_sessions")[0]
+    assert session["requests"] == 1 and session["completion_tokens"] == 3
+    assert session["ended"] is not None
+    assert not pidfile(ctx).exists()
+    records = list(read_jsonl(next(traffic_dir(ctx.config).glob("*.jsonl"))))
+    assert records[0]["probe"] is True
+
+
+def test_served_traffic_feeds_collect_but_probes_do_not(ctx, fake_server, upstream):
+    ctx.config.serve.port = free_port()
+    serve(ctx, check=True)
+    log = TrafficLog(traffic_dir(ctx.config), None, "local-only")
+    proxy = make_proxy("127.0.0.1", 0, upstream, "smoke:base", log, lambda p, c: None)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{proxy.server_address[1]}/v1/chat/completions"
+    reply = httpx.post(url, json={"messages": [{"role": "user", "content": "What is jade?"}]})
+    assert reply.json()["choices"][0]["message"]["content"] == "echo What is jade?"
+    proxy.shutdown()
+    result = collect(ctx)
+    assert result["rows"] == 15  # 14 from the fixture, one served request, no probe
+
+
+def test_serve_runs_until_its_time_is_up(ctx, fake_server):
+    ctx.config.serve.port = free_port()
+    assert serve(ctx, seconds=0.2)["seconds"] == 0.2
+    assert not pidfile(ctx).exists()
+
+
+def test_local_only_refuses_a_remote_log_sink_past_config_validation(ctx, fake_server):
+    ctx.config.serve.log.sink = "https://logs.example.com/ingest"
+    with pytest.raises(PolicyViolation):
+        serve(ctx, check=True)
+
+
+def test_proxy_binds_loopback_only(upstream):
+    with pytest.raises(PolicyViolation):
+        make_proxy("0.0.0.0", 0, upstream, "m", None, lambda p, c: None)
+
+
+def test_assemble_stream():
+    chunks = (
+        b'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'
+        b'data: {"choices":[{"delta":{"content":"lo"}}],"usage":{"completion_tokens":2}}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    body = assemble_stream(chunks)
+    assert body["choices"][0]["message"]["content"] == "Hello"
+    assert body["usage"]["completion_tokens"] == 2

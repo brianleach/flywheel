@@ -28,6 +28,8 @@ def file_rows(source: FileSource, task: Task) -> Iterator[tuple[dict | None, str
 def traffic_rows(config: Config, task: Task) -> Iterator[tuple[dict | None, str]]:
     for f in sorted(traffic_dir(config).glob("*.jsonl")):
         for record in read_jsonl(f):
+            if record.get("probe"):
+                continue
             yield task.from_traffic(record), str(f)
 
 

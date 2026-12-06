@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+from flywheel import preflight
 from flywheel.backends import get_backend
 from flywheel.datasets import read_jsonl
 from flywheel.evalset import EvalSet, load_eval
@@ -45,6 +46,8 @@ def generate(ctx: Context, ref: str, evals: EvalSet) -> list[str]:
     keys = [ctx.task.key(r) for r in evals.rows]
     if any(k not in done for k in keys):
         cfg = ctx.config
+        if servers := preflight.running_servers(cfg.root / "runs"):
+            raise RuntimeError(f"stop the running model server first ({servers[0]})")
         port = cfg.serve.backend_port or cfg.serve.port + 1
         server = ModelServer(
             get_backend(cfg),
