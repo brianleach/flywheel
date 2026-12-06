@@ -1,0 +1,83 @@
+# CLAUDE.md
+
+flywheel is a config-driven continuous training pipeline. One loop, one
+config per model:
+
+```
+collect -> label -> train -> gate -> serve
+   ^                                   |
+   +------- served traffic logs -------+
+```
+
+The goal is a box that trains at night and serves by day. It is
+hardware-agnostic: the `mlx` backend runs on Apple silicon, the `torch`
+backend runs on ROCm (the Framework Desktop, Strix Halo) and CUDA (a DGX
+Spark or a rented GPU).
+
+AGENTS.md is a symlink to this file. Edit this file only.
+
+## Commands
+
+```bash
+uv sync                                   # install (add --extra mlx on a Mac)
+uv run ruff check . && uv run ruff format --check .
+uv run pytest                             # unit tests; GPU tests are marked slow
+uv run pytest -m slow                     # GPU tests on a machine with a backend
+uv run flywheel run --config configs/smoke.yaml --stage all
+```
+
+## Layout
+
+- `configs/<model>.yaml`: everything about one model. Loaded into Pydantic
+  models in `src/flywheel/config.py`.
+- `src/flywheel/stages/`: one module per stage. Each stage is idempotent and
+  resumable: it reads its inputs from the registry, skips work whose output
+  already exists, and records what it did.
+- `src/flywheel/tasks/`: task types (`lora-llm` today). Stages call only the
+  `Task` interface, so a new task type is a new module, not a stage change.
+- `src/flywheel/backends/`: trainer and server backends (`mlx`, `torch`).
+- `src/flywheel/registry.py`: the SQLite run registry and scoreboard.
+- `src/flywheel/policy.py`: the `data_policy` checks.
+
+## Rules
+
+- **Never commit data, model weights, adapters or secrets.** `data/`,
+  `artifacts/`, `runs/` and `.env` are ignored.
+- **Secrets come from environment variables only.** A config names the
+  variable (`api_key_env: OPENAI_API_KEY`), never the value.
+- **`data_policy: local-only` is enforced in code, not only in config
+  validation.** Every remote call site (labeler, judge, log sink) checks it
+  when it is constructed. This code will be deployed separately for
+  regulated data: a change that adds a network call must add a policy check
+  and a test that fails without it.
+- **The held-out eval set never enters training.** Collect drops eval rows,
+  and train refuses a dataset that overlaps the eval set.
+- **Promotion needs a passing gate and a human.** `flywheel promote <run>
+  --approve`. Every gate result and every approval is recorded.
+- **Model servers bind to 127.0.0.1 only.**
+- **Every stage has unit tests.** Tests must not need a GPU, a model
+  download or the network; mark those `slow`.
+- Keep it small: no web UI, no queue, no database server. Prefer boring code
+  over frameworks. Ask before a change to the architecture.
+- Python 3.12, uv, Typer, Pydantic, pytest, ruff.
+- Check current docs for mlx-lm, PEFT and vLLM before using their CLI or API;
+  they change often.
+
+## Commits
+
+- Plain messages, no conventional-commit prefixes.
+- No em dashes anywhere: code, docs, commit messages.
+- Run ruff and pytest before every commit and push. Commit and push at each
+  milestone with tests passing.
+
+## Training on the Framework Desktop (ROCm, gfx1151)
+
+Lessons from earlier projects on this box; follow them for any real run:
+
+- Train on `powerprofilesctl set balanced`; `performance` has hung the box.
+- No ollama model loaded and no llama.cpp Vulkan server running during a
+  ROCm training run.
+- bf16, eager attention, gradient checkpointing, and
+  `PYTORCH_ALLOC_CONF=expandable_segments:True`.
+- Save checkpoints often; a hard hang needs a power cycle and can lose the
+  current step.

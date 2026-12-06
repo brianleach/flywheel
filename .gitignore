@@ -1,0 +1,16 @@
+# Never commit data, weights, adapters or secrets.
+data/
+artifacts/
+runs/
+.env
+.env.*
+*.safetensors
+*.gguf
+*.bin
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
