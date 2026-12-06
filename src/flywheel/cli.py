@@ -6,7 +6,11 @@ from typing import Annotated
 
 import typer
 
+from flywheel.config import load_config
+
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+ConfigOpt = Annotated[Path, typer.Option("--config", "-c", exists=True, dir_okay=False)]
 
 
 class Stage(StrEnum):
@@ -18,14 +22,18 @@ class Stage(StrEnum):
     serve = "serve"
 
 
+def _context(config: Path):
+    from flywheel.stages import Context
+
+    return Context.from_config(load_config(config), log=typer.echo)
+
+
 @app.command()
-def run(
-    config: Annotated[Path, typer.Option("--config", "-c", exists=True, dir_okay=False)],
-    stage: Annotated[Stage, typer.Option("--stage")] = Stage.all,
-) -> None:
+def run(config: ConfigOpt, stage: Annotated[Stage, typer.Option("--stage")] = Stage.all) -> None:
     """Run one stage, or every stage in order."""
-    typer.echo(f"{stage} for {config}: not built yet")
-    raise typer.Exit(1)
+    from flywheel.pipeline import run_stages
+
+    run_stages(_context(config), stage.value)
 
 
 @app.command()
