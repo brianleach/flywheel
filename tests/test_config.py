@@ -41,3 +41,18 @@ def test_allow_remote_accepts_remote_teacher(make_config):
 def test_judge_metric_needs_a_judge(make_config):
     with pytest.raises(ValidationError):
         make_config(**{"eval.metric": "judge"})
+
+
+def test_home_paths_expand(make_config):
+    cfg = make_config(**{"eval.path": "~/somewhere/eval.jsonl"})
+    assert "~" not in str(cfg.eval.path) and cfg.eval.path.is_absolute()
+
+
+def test_eval_sample_is_fixed(make_config):
+    from flywheel.evalset import load_eval
+    from flywheel.tasks import get_task
+
+    task = get_task("lora-llm")
+    a = load_eval(make_config(**{"eval.sample": 2, "eval.seed": 1}), task)
+    b = load_eval(make_config(**{"eval.sample": 2, "eval.seed": 1}), task)
+    assert len(a.rows) == 2 and a.hash == b.hash

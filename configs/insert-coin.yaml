@@ -1,0 +1,59 @@
+# Insert Coin: pinball and arcade repair diagnosis, Qwen3-8B LoRA.
+# Reproduces the ft-v3-full recipe (insert-coin training/models/ft-v3-full/run.json)
+# on the usenet-v3 full-2026-10-17 build. The data stays in the insert-coin
+# checkout; flywheel only reads it.
+name: insert-coin
+task: lora-llm
+data_policy: local-only
+base_model: Qwen/Qwen3-8B
+chat_template_kwargs:
+  enable_thinking: false
+sources:
+  - type: file
+    path: ~/code/insert-coin/training/data/usenet-v3/full-2026-10-17/train.jsonl
+  - type: traffic
+labeler:
+  rules:
+    min_answer_chars: 200
+  teacher:
+    base_url: http://127.0.0.1:11434/v1
+    model: qwen3:14b
+    max_tokens: 2048
+    unload_ollama: true
+  spot_check:
+    sample: 20
+train:
+  backend: torch
+  python: ~/venvs/lora-rocm72/bin/python
+  env:
+    PYTORCH_ALLOC_CONF: expandable_segments:True
+  hyperparameters:
+    rank: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+    learning_rate: 2.0e-4
+    warmup_ratio: 0.03
+    epochs: 2
+    batch_size: 4
+    grad_accum: 4
+    max_seq_len: 4096
+    save_steps: 5
+    valid_fraction: 0.02
+eval:
+  # The build's val split never entered ft-v3-full's training; a fixed sample
+  # of it keeps the gate to about an hour per model.
+  path: ~/code/insert-coin/training/data/usenet-v3/full-2026-10-17/val.jsonl
+  sample: 40
+  seed: 0
+  metric: token_f1
+  max_tokens: 768
+gate:
+  margin: 0.01
+serve:
+  port: 8200
+  max_tokens: 1024
+  startup_timeout_s: 1800
+scoreboard:
+  hourly_rate: 0.76
+  hardware_cost: 6950

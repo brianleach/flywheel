@@ -112,6 +112,9 @@ class Eval(Strict):
     """Held-out JSONL. Never enters training."""
     limit: int | None = None
     """Use the first N rows (fixed, so the set never moves)."""
+    sample: int | None = None
+    """Use a seeded random sample of N rows instead; fixed for a given seed."""
+    seed: int = 0
     metric: Literal["token_f1", "exact", "contains", "judge"] = "token_f1"
     judge: Judge | None = None
     max_tokens: int = 512
@@ -204,6 +207,11 @@ class Config(Strict):
         return self.root / "runs" / "flywheel.db"
 
 
+def _resolve(base: Path, path: Path) -> Path:
+    path = path.expanduser()
+    return path if path.is_absolute() else (base / path).resolve()
+
+
 def _is_url(value: str | None) -> bool:
     return bool(value) and "://" in value
 
@@ -215,10 +223,9 @@ def load_config(path: Path) -> Config:
     root = config.root if config.root.is_absolute() else (base / config.root).resolve()
     resolved = {"root": root}
     for i, source in enumerate(config.sources):
-        if isinstance(source, FileSource) and not source.path.is_absolute():
-            config.sources[i] = FileSource(type="file", path=(base / source.path).resolve())
-    if not config.eval.path.is_absolute():
-        config.eval.path = (base / config.eval.path).resolve()
+        if isinstance(source, FileSource):
+            config.sources[i] = FileSource(type="file", path=_resolve(base, source.path))
+    config.eval.path = _resolve(base, config.eval.path)
     if config.train.python is not None:
         config.train.python = config.train.python.expanduser()
     return config.model_copy(update=resolved)

@@ -1,5 +1,6 @@
 """The fixed held-out eval set."""
 
+import random
 from dataclasses import dataclass
 
 from flywheel.config import Config
@@ -27,4 +28,7 @@ def load_eval(config: Config, task: Task) -> EvalSet:
             break
     if not rows:
         raise ValueError(f"{config.eval.path}: empty eval set")
+    if config.eval.sample and config.eval.sample < len(rows):
+        rows = sorted(rows, key=task.key)
+        rows = random.Random(config.eval.seed).sample(rows, config.eval.sample)
     return EvalSet(rows=rows, hash=content_hash(rows), keys={task.key(r) for r in rows})
