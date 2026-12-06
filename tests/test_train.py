@@ -163,3 +163,25 @@ def test_mlx_metrics_parse():
 def test_real_torch_smoke_train(labeled):
     result = train(labeled)
     assert labeled.registry.get_run(result["run"])["status"] == "succeeded"
+
+
+def test_cuda_backend_trains_like_torch_and_refuses_vllm(make_config, tmp_path):
+    from flywheel.backends import CudaBackend, get_backend
+
+    cfg = make_config(**{"train.backend": "cuda"})
+    backend = get_backend(cfg)
+    assert isinstance(backend, CudaBackend)
+    assert backend.train_command(tmp_path, 13)[2] == "train"
+    assert backend.server_command(None, "127.0.0.1", 9000, "m")[2] == "serve"
+    cfg = make_config(**{"train.backend": "cuda", "serve.engine": "vllm"})
+    with pytest.raises(NotImplementedError, match="vLLM"):
+        get_backend(cfg).server_command(None, "127.0.0.1", 9000, "m")
+
+
+def test_torch_and_mlx_refuse_vllm(make_config):
+    from flywheel.backends import get_backend
+
+    for backend in ("torch", "mlx"):
+        cfg = make_config(**{"train.backend": backend, "serve.engine": "vllm"})
+        with pytest.raises(NotImplementedError):
+            get_backend(cfg).server_command(None, "127.0.0.1", 9000, "m")

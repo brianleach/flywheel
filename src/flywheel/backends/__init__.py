@@ -111,6 +111,10 @@ class TorchBackend(Backend):
         return run_dir / "adapter"
 
     def server_command(self, adapter: Path | None, host: str, port: int, name: str) -> list[str]:
+        if self.config.serve.engine != "builtin" and self.name == "torch":
+            raise NotImplementedError(
+                "vLLM serving is cuda-only and not built; use engine: builtin"
+            )
         spec_dir = self.config.runs_dir / "serve"
         spec_dir.mkdir(parents=True, exist_ok=True)
         spec_path = spec_dir / f"spec-{port}.json"
@@ -205,6 +209,8 @@ class MlxBackend(Backend):
         return run_dir / "adapters"
 
     def server_command(self, adapter: Path | None, host: str, port: int, name: str) -> list[str]:
+        if self.config.serve.engine != "builtin":
+            raise NotImplementedError("the mlx backend serves with mlx_lm.server (engine: builtin)")
         command = [
             self.python, "-m", "mlx_lm", "server", "--model", self.base_model(),
             "--host", host, "--port", str(port),
@@ -216,7 +222,32 @@ class MlxBackend(Backend):
         return command
 
 
-BACKENDS: dict[str, type[Backend]] = {"torch": TorchBackend, "mlx": MlxBackend}
+class CudaBackend(TorchBackend):
+    """NVIDIA GPUs: a DGX Spark (aarch64, CUDA 13) or a rented x86 GPU.
+
+    Training is the torch backend's PEFT path unchanged: it runs on any torch
+    that sees a GPU through torch.cuda, which is how it already runs on ROCm.
+    What is not built is marked NotImplementedError below. docs/backends.md
+    says what the Spark needs before each piece can be turned on.
+    """
+
+    name = "cuda"
+
+    def server_command(self, adapter: Path | None, host: str, port: int, name: str) -> list[str]:
+        if self.config.serve.engine == "vllm":
+            raise NotImplementedError(
+                "vLLM serving is not built. It needs a vLLM build for this machine (aarch64 "
+                "CUDA 13 on a Spark), the LoRA adapter served with --enable-lora, and a check "
+                "that its answers match the builtin server's. Use serve.engine: builtin."
+            )
+        return super().server_command(adapter, host, port, name)
+
+
+BACKENDS: dict[str, type[Backend]] = {
+    "torch": TorchBackend,
+    "cuda": CudaBackend,
+    "mlx": MlxBackend,
+}
 
 
 def get_backend(config: Config) -> Backend:

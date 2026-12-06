@@ -90,7 +90,7 @@ class Hyperparameters(Strict):
 
 
 class Train(Strict):
-    backend: Literal["mlx", "torch"]
+    backend: Literal["mlx", "torch", "cuda"]
     method: Literal["lora", "qlora"] = "lora"
     python: Path | None = None
     """Interpreter for the backend worker, e.g. a ROCm torch venv. Default: this one."""
@@ -135,6 +135,9 @@ class TrafficLog(Strict):
 
 
 class Serve(Strict):
+    engine: Literal["builtin", "vllm"] = "builtin"
+    """builtin: the backend's own server (mlx_lm.server, or transformers+PEFT
+    for torch and cuda). vllm: CUDA only, not built yet."""
     host: str = "127.0.0.1"
     port: int = 8100
     backend_port: int | None = None
