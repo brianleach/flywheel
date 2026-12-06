@@ -154,6 +154,9 @@ class Config(Strict):
     task: Literal["lora-llm"] = "lora-llm"
     data_policy: DataPolicy = "local-only"
     base_model: str
+    chat_template_kwargs: dict = {}
+    """Passed to the tokenizer's chat template in training and serving, e.g.
+    {enable_thinking: false} for Qwen3."""
     root: Path = Path(".")
     """Where data/, runs/ and artifacts/ live. Relative to the config's directory's parent."""
     sources: list[Source]
