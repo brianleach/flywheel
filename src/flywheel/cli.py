@@ -37,6 +37,46 @@ def run(config: ConfigOpt, stage: Annotated[Stage, typer.Option("--stage")] = St
 
 
 @app.command()
+def promote(
+    run_id: Annotated[str, typer.Argument(help="Training run id from the gate output")],
+    config: ConfigOpt,
+    approve: Annotated[bool, typer.Option("--approve", help="Make the run champion")] = False,
+    reject: Annotated[bool, typer.Option("--reject", help="Record a decline")] = False,
+    note: Annotated[str, typer.Option("--note")] = "",
+) -> None:
+    """Promote a gated run to champion. Needs --approve."""
+    from flywheel.stages.gate import promote as do_promote
+
+    ctx = _context(config)
+    if approve == reject:
+        for d in ctx.registry.decisions(ctx.config.name, run_id):
+            typer.echo(
+                f"{d['action']:>16}  candidate {d['candidate_score']:.4f}  "
+                f"champion {d['champion']} {d['champion_score']:.4f}  {d['note'] or ''}"
+            )
+        typer.echo("Pass exactly one of --approve or --reject.")
+        raise typer.Exit(1)
+    try:
+        outcome = do_promote(ctx, run_id, approve=approve, note=note)
+    except PermissionError as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from e
+    typer.echo(outcome)
+
+
+@app.command()
+def status(config: ConfigOpt) -> None:
+    """Champion, recent runs and gate decisions."""
+    ctx = _context(config)
+    name, reg = ctx.config.name, ctx.registry
+    typer.echo(f"champion: {reg.champion(name)}")
+    for r in reg.query("SELECT * FROM runs WHERE model=? ORDER BY created DESC LIMIT 5", (name,)):
+        typer.echo(f"run {r['id']}  {r['status']}  dataset {r['dataset']}")
+    for d in reg.decisions(name)[-5:]:
+        typer.echo(f"gate {d['run']} vs {d['champion']}: {d['action']}")
+
+
+@app.command()
 def version() -> None:
     """Print the flywheel version."""
     from flywheel import __version__
