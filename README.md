@@ -10,12 +10,36 @@ trains at night and serves by day.
 | Machine | `train.backend` | Status |
 |---|---|---|
 | MacBook Pro, M5 Max, 128 GB | `mlx` (mlx-lm LoRA and QLoRA, `mlx_lm server`) | Backend written against mlx-lm 0.32.2; first run pending |
-| Framework Desktop, Strix Halo, 128 GB | `torch` (transformers + PEFT on ROCm) | Smoke passes end to end; Insert Coin training |
+| Framework Desktop, Strix Halo, 128 GB | `torch` (transformers + PEFT on ROCm) | Smoke passes end to end; Insert Coin cycle done 2026-12-07 |
 | DGX Spark, GB10, 128 GB (coming) | `cuda` (the same PEFT path) | Skeleton; setup steps in `docs/backends.md` |
 
 The pipeline, configs, registry and gate are identical everywhere; only
 `train.backend` and `train.python` change per machine. Each machine keeps
 its own `data/`, `runs/` and `artifacts/` (never committed).
+
+## Runs so far
+
+| Date | Machine | Model | Result |
+|---|---|---|---|
+| 2026-12-05 | Framework | `configs/smoke.yaml`, SmolLM2-135M | `--stage all` from clean in 18 s; gate 0.875 vs base 0.3525 |
+| 2026-12-07 | Framework | `configs/insert-coin.yaml`, Qwen3-8B LoRA r16 | First real cycle. Train: 3,040 rows, 380 steps, 159 s a step (16.8 h), peak 25.5 GiB, train loss 0.68, valid loss 0.82. Gate: token F1 0.5965 vs base 0.4336 on 40 held-out rows, approved, `insert-coin-268ecb7108` is champion. Served through the logging proxy; traffic logged; scoreboard 18.2 train hours |
+
+## Picking up after a restart
+
+State lives on disk (`runs/flywheel.db`, `runs/<model>/`, `artifacts/<model>/`), so a reboot loses nothing. On the Framework:
+
+1. `powerprofilesctl get` says `balanced`; no ollama model loaded (`curl -s 127.0.0.1:11434/api/ps`).
+2. `uv run flywheel status -c configs/insert-coin.yaml` shows the champion and any pending gate.
+3. A train stage that was interrupted resumes from its last checkpoint when the same command runs again.
+
+Next for Insert Coin:
+
+- Serve by day: `uv run flywheel run -c configs/insert-coin.yaml --stage serve --for 50400` (127.0.0.1:8200). Traffic goes to `runs/insert-coin/traffic/`.
+- The next cycle: `uv run flywheel run -c configs/insert-coin.yaml --stage all`. It collects new traffic, labels it, trains only if the dataset changed, gates against the champion and waits for approval.
+- The night and day schedule is not installed yet; `docs/scheduling.md` has the systemd timers.
+- The model is trained on arcade and pinball repair threads; check it by hand with a repair question, not a general one.
+
+Next for flywheel: the first `mlx` run on the Mac (smoke, then `uv run pytest -m slow`), then the Spark checklist in `docs/backends.md`.
 
 ## Use
 
