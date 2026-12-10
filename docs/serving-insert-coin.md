@@ -95,6 +95,28 @@ them) logged as feedback. Uptime now matters, so the choice is:
   Re-price for Qwen3-8B before choosing.
 - **The DGX Spark** once it arrives, with vLLM for throughput.
 
+## A Cloudflare tunnel to the box
+
+The cheapest reachable host is the box itself. `cloudflared` on the box
+dials out to Cloudflare and maps a hostname on a Cloudflare zone (say
+`flywheel.example.dev`) to the flywheel proxy on 127.0.0.1, so nothing
+listens on a public port and the model server keeps its loopback bind.
+
+- **Access:** a Cloudflare Access service token on the hostname. The site
+  sends `CF-Access-Client-Id` and `CF-Access-Client-Secret`; anything
+  without them is refused at Cloudflare's edge, before it reaches the box.
+- **Logging comes free:** requests land on the flywheel proxy, so traffic
+  is logged where collect reads it, and `local-only` can hold for the
+  model's side (the question still comes from a hosted site).
+- **Timeouts:** Cloudflare drops a response that sends nothing for 100
+  seconds. A streamed answer is fine; the builtin server's 80-second,
+  non-streamed answers are too close. A streaming engine (llama.cpp or
+  ollama on a GGUF) comes first.
+- **The night shift:** the box stops serving while it trains, so the
+  hostname answers with an error at night. Fine in shadow mode; a live
+  slice needs the site to fall back to Claude.
+- **Cost:** nothing beyond the box's power.
+
 ## Fireworks (checked 2026-12-10)
 
 From docs.fireworks.ai and fireworks.ai/pricing on 2026-12-10.
