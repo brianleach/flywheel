@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS gate_decisions (
     id INTEGER PRIMARY KEY, model TEXT NOT NULL, run TEXT NOT NULL,
     champion TEXT NOT NULL, candidate_score REAL, champion_score REAL,
     margin REAL, passed INTEGER NOT NULL, action TEXT NOT NULL,
-    note TEXT, created REAL NOT NULL
+    note TEXT, created REAL NOT NULL, details TEXT
 );
 CREATE TABLE IF NOT EXISTS champions (
     model TEXT NOT NULL, ref TEXT NOT NULL, since REAL NOT NULL
@@ -53,6 +53,9 @@ class Registry:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as db:
             db.executescript(SCHEMA)
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(gate_decisions)")}
+            if "details" not in columns:
+                db.execute("ALTER TABLE gate_decisions ADD COLUMN details TEXT")
 
     @contextmanager
     def _conn(self):
@@ -142,12 +145,22 @@ class Registry:
             (model, ref, eval_hash, metric, score, n, time.time()),
         )
 
-    def record_decision(self, model, run, champion, cand, champ, margin, passed, action, note=""):
+    def record_decision(
+        self, model, run, champion, cand, champ, margin, passed, action, note="", details=None
+    ):
         return self.execute(
             "INSERT INTO gate_decisions (model, run, champion, candidate_score, champion_score, "
-            "margin, passed, action, note, created) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (model, run, champion, cand, champ, margin, int(passed), action, note, time.time()),
-        )
+            "margin, passed, action, note, created, details) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                model, run, champion, cand, champ, margin, int(passed), action, note,
+                time.time(), json.dumps(details) if details is not None else None,
+            ),
+        )  # fmt: skip
+
+    def champions(self, model) -> list[str]:
+        """Every ref made champion, oldest first."""
+        rows = self.query("SELECT ref FROM champions WHERE model=? ORDER BY since, rowid", (model,))
+        return [r["ref"] for r in rows]
 
     def decisions(self, model, run=None) -> list[sqlite3.Row]:
         if run is None:

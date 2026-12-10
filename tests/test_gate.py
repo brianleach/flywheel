@@ -67,6 +67,15 @@ def test_a_mean_gain_inside_the_noise_is_rejected(two_runs, monkeypatch):
     assert (result["wins"], result["ties"], result["losses"]) == (1, 3, 0)
 
 
+def test_gate_records_details_for_history(two_runs, monkeypatch):
+    import json
+
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    gate(two_runs)
+    details = json.loads(two_runs.registry.decisions("smoke")[-1]["details"])
+    assert details["rows"] == 4 and details["delta"] > 0 and details["traffic"] is None
+
+
 def test_gate_writes_a_side_by_side_report_worst_rows_first(two_runs, monkeypatch):
     answers(
         monkeypatch, {BASE: [True, False, False, False], "smoke-bbb": [False, True, True, True]}

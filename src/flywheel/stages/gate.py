@@ -18,6 +18,7 @@ from flywheel.datasets import canonical, read_jsonl, sha256_text
 from flywheel.evalset import EvalSet, load_eval, load_traffic_eval
 from flywheel.openai_client import THINK, ChatClient
 from flywheel.refs import adapter_for
+from flywheel.registry import BASE
 from flywheel.server import ModelServer
 from flywheel.stages import Context, recorded
 from flywheel.stages.label import unload_ollama
@@ -305,6 +306,19 @@ def gate(ctx: Context, run: str | None = None) -> dict:
         passed,
         action,
         note,
+        {
+            "metric": cfg.eval.metric,
+            "rows": len(evals.rows),
+            "delta": result.delta,
+            "interval": [result.low, result.high],
+            "traffic": None
+            if traffic is None
+            else {
+                "rows": len(held.rows),
+                "preferred": traffic.candidate,
+                "interval": [traffic.low, traffic.high],
+            },
+        },
     )
     ctx.log(
         f"gate: {run} {result.candidate:.4f} vs champion {champion} {result.champion:.4f}; "
@@ -362,3 +376,17 @@ def promote(ctx: Context, run: str, approve: bool, note: str = "") -> str:
         note,
     )
     return action
+
+
+def rollback(ctx: Context, note: str = "") -> str:
+    """Make the champion before the current one current again, recorded like an approval."""
+    cfg, reg = ctx.config, ctx.registry
+    current = reg.champion(cfg.name)
+    earlier = [r for r in reversed([BASE, *reg.champions(cfg.name)]) if r != current]
+    if current == BASE or not earlier:
+        raise PermissionError(f"{cfg.name} has no earlier champion to roll back to")
+    previous = earlier[0]
+    reg.set_champion(cfg.name, previous)
+    reg.record_decision(cfg.name, previous, current, None, None, None, True, "rolled_back", note)
+    ctx.log(f"rollback: {previous} is the champion of {cfg.name} again (was {current})")
+    return previous

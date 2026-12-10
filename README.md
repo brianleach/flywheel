@@ -49,6 +49,8 @@ uv run flywheel run --config configs/smoke.yaml --stage all
 uv run flywheel status --config configs/smoke.yaml
 uv run flywheel compare <run> --config configs/smoke.yaml   # side-by-side report, no decision
 uv run flywheel promote <run> --config configs/smoke.yaml --approve
+uv run flywheel history --config configs/smoke.yaml      # one line per cycle
+uv run flywheel rollback --config configs/smoke.yaml     # previous champion back
 uv run flywheel run --config configs/smoke.yaml --stage serve --for 50400
 uv run flywheel scoreboard --config configs/smoke.yaml
 ```

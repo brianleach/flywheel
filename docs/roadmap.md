@@ -122,6 +122,9 @@ weeks rather than days.
 - `flywheel rollback`: make the previous champion current again, recorded
   like an approval.
 
+Built 2026-12-10: `flywheel history` (gate details are now stored with each
+decision) and `flywheel rollback`. What remains is the weeks of real use.
+
 **Exit:** at least three gated cycles whose new rows came from traffic, with
 the result reported either way. A flat or negative result is still a
 result.

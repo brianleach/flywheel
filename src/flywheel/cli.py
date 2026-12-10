@@ -100,6 +100,30 @@ def compare(
 
 
 @app.command()
+def rollback(
+    config: ConfigOpt,
+    note: Annotated[str, typer.Option("--note")] = "",
+) -> None:
+    """Make the previous champion current again."""
+    from flywheel.stages.gate import rollback as do_rollback
+
+    try:
+        typer.echo(do_rollback(_context(config), note=note))
+    except PermissionError as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from e
+
+
+@app.command()
+def history(config: ConfigOpt) -> None:
+    """One line per training run: data, train hours, gate result and decision."""
+    from flywheel import history as hist
+
+    ctx = _context(config)
+    typer.echo(hist.render(hist.cycles(ctx.registry, ctx.config.name)))
+
+
+@app.command()
 def status(config: ConfigOpt) -> None:
     """Champion, recent runs and gate decisions."""
     ctx = _context(config)
