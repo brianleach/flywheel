@@ -1,9 +1,34 @@
 # flywheel
 
-A config-driven continuous training pipeline, and the method for running it
-the same way on every machine: collect, label, train, gate, serve, with
-served traffic feeding back into collect. One config per model. Each box
-trains at night and serves by day.
+flywheel keeps retraining a small model on the questions people actually
+ask it, on your own machine, so the model gets better from its own use.
+
+```
+users ask questions -> the model answers (by day)
+        ^                                   |
+  best model is served          questions are logged
+        ^                                   v
+ a human approves the swap  <-  overnight: label, retrain, test
+```
+
+- **By day** the box serves the current best model (the champion) and logs
+  every request.
+- **By night** it labels the new questions with a bigger local model,
+  trains a candidate from the champion, and tests the candidate against the
+  champion on questions neither trained on.
+- **In the morning** a human reads a side-by-side report and approves the
+  swap, or it is rejected and nothing changes.
+
+The question it is built to answer: can a box you own, training at night
+and serving by day, make a model measurably better from its own traffic,
+with the data never leaving the machine? One config per model, and the same
+config runs on a Mac (mlx), an AMD box (ROCm) and an NVIDIA box (CUDA).
+
+The test case is Insert Coin, a pinball and arcade repair assistant. Its
+first cycle beat the base Qwen3-8B clearly (token F1 +0.16 on held-out
+repair threads, 38 of 40 better); the next step is cycles trained on real
+use. `docs/roadmap.md` has the plan and `docs/serving-insert-coin.md` how
+the model would serve the real site.
 
 ## Quickstart
 
