@@ -295,14 +295,15 @@ def serve(spec):
 
 def merge(spec):
     """The base with the adapter (if any) merged in, saved as plain safetensors
-    for llama.cpp's converter. The chat template stays in the tokenizer, so
-    the GGUF carries it."""
+    for llama.cpp's converter."""
     model, tokenizer = load_base(spec)
     if spec.get("adapter"):
         from peft import PeftModel
 
         model = PeftModel.from_pretrained(model, spec["adapter"]).merge_and_unload()
     model.save_pretrained(spec["out"], max_shard_size="2GB", safe_serialization=True)
+    if spec["drop_chat_template"]:
+        tokenizer.chat_template = None
     tokenizer.save_pretrained(spec["out"])
     log(f"merged into {spec['out']}")
 

@@ -3,7 +3,8 @@ loaded while serving and unload it after, so the night's train preflight
 finds the GPU free.
 
 Export runs the torch worker to merge the adapter into the base, llama.cpp's
-converter to write a bf16 GGUF, and ollama's quantizer, then `ollama create`.
+converter to write a bf16 GGUF, and ollama's quantizer, then `ollama create`,
+which reruns on every start (it is quick) so a changed Modelfile applies.
 The merged weights and the bf16 GGUF are deleted once the quantized GGUF
 exists: they are twice and four times its size.
 """
@@ -25,12 +26,6 @@ def tag(ctx: Context, ref: str) -> str:
     return f"flywheel-{ctx.config.name}:{ref}"
 
 
-def exists(ctx: Context, ref: str) -> bool:
-    cfg = ctx.config.serve.ollama
-    models = httpx.get(f"{cfg.base_url}/api/tags", timeout=10).json().get("models", [])
-    return any(m["name"] == tag(ctx, ref) for m in models)
-
-
 def export(ctx: Context, ref: str) -> str:
     cfg, ol = ctx.config, ctx.config.serve.ollama
     out = cfg.artifacts_dir / "export" / ref
@@ -44,6 +39,7 @@ def export(ctx: Context, ref: str) -> str:
             "adapter": str(adapter) if adapter else None,
             "out": str(merged),
             "attn": "eager",
+            "drop_chat_template": ol.template is not None,
         }
         (out / "merge.json").write_text(json.dumps(spec))
         ctx.log(f"export: merging {ref}")
@@ -58,10 +54,20 @@ def export(ctx: Context, ref: str) -> str:
         shutil.rmtree(merged, ignore_errors=True)
         wide.unlink(missing_ok=True)
     modelfile = out / "Modelfile"
-    modelfile.write_text(f"FROM {gguf}\nPARAMETER num_ctx {ol.num_ctx}\n")
+    modelfile.write_text(modelfile_text(gguf, ol))
     run(["ollama", "create", tag(ctx, ref), "-f", str(modelfile)])
     ctx.log(f"export: {tag(ctx, ref)} created from {gguf}")
     return tag(ctx, ref)
+
+
+def modelfile_text(gguf, ol) -> str:
+    lines = [f"FROM {gguf}", f"PARAMETER num_ctx {ol.num_ctx}"]
+    for key, value in ol.parameters.items():
+        for v in value if isinstance(value, list) else [value]:
+            lines.append(f"PARAMETER {key} {json.dumps(v) if isinstance(v, str) else v}")
+    if ol.template is not None:
+        lines.append(f'TEMPLATE """{ol.template.read_text()}"""')
+    return "\n".join(lines) + "\n"
 
 
 def run(command: list[str], env: dict | None = None) -> None:
@@ -82,8 +88,7 @@ class OllamaServer:
         self.model = tag(ctx, ref)
 
     def start(self) -> "OllamaServer":
-        if not exists(self.ctx, self.ref):
-            export(self.ctx, self.ref)
+        export(self.ctx, self.ref)
         timeout = self.ctx.config.serve.startup_timeout_s
         httpx.post(
             f"{self.base}/api/generate",

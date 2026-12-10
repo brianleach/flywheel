@@ -79,6 +79,13 @@ serve:
   engine: ollama
   ollama:
     llama_cpp: ~/code/insert-coin/training/models/llama.cpp
+    # Qwen3 with thinking off, as trained (chat_template_kwargs above).
+    template: configs/templates/qwen3-no-think.tmpl
+    parameters:
+      temperature: 0.6
+      top_p: 0.95
+      top_k: 20
+      stop: ["<|im_start|>", "<|im_end|>"]
   api_key_env: FLYWHEEL_SERVE_KEY
 scoreboard:
   hourly_rate: 0.76

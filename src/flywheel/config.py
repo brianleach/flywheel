@@ -186,6 +186,13 @@ class Ollama(Strict):
     num_ctx: int = 16384
     """ollama silently drops the start of a longer prompt, which is where the
     system prompt and any retrieved text sit."""
+    template: Path | None = None
+    """An ollama (Go) chat template file, for when the model's own template
+    does not render the way it was trained, such as Qwen3 with thinking off.
+    The GGUF is then written without its own template, which ollama would
+    otherwise prefer."""
+    parameters: dict[str, str | int | float | list[str]] = {}
+    """Modelfile PARAMETER lines (sampling, stop strings); a list repeats."""
 
 
 class Serve(Strict):
@@ -303,6 +310,8 @@ def load_config(path: Path) -> Config:
     config.eval.path = _resolve(base, config.eval.path)
     if config.serve.ollama is not None:
         config.serve.ollama.llama_cpp = _resolve(base, config.serve.ollama.llama_cpp)
+        if config.serve.ollama.template is not None:
+            config.serve.ollama.template = _resolve(base, config.serve.ollama.template)
     if config.train.python is not None:
         config.train.python = config.train.python.expanduser()
     return config.model_copy(update=resolved)
