@@ -76,6 +76,10 @@ serve:
   port: 8200
   max_tokens: 1024
   startup_timeout_s: 1800
+  engine: ollama
+  ollama:
+    llama_cpp: ~/code/insert-coin/training/models/llama.cpp
+  api_key_env: FLYWHEEL_SERVE_KEY
 scoreboard:
   hourly_rate: 0.76
   hardware_cost: 6950

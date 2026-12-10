@@ -7,6 +7,7 @@ transformers and peft.
 
     python torch_worker.py train SPEC.json
     python torch_worker.py serve SPEC.json
+    python torch_worker.py merge SPEC.json
 """
 
 import json
@@ -292,7 +293,21 @@ def serve(spec):
     server.serve_forever()
 
 
+def merge(spec):
+    """The base with the adapter (if any) merged in, saved as plain safetensors
+    for llama.cpp's converter. The chat template stays in the tokenizer, so
+    the GGUF carries it."""
+    model, tokenizer = load_base(spec)
+    if spec.get("adapter"):
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, spec["adapter"]).merge_and_unload()
+    model.save_pretrained(spec["out"], max_shard_size="2GB", safe_serialization=True)
+    tokenizer.save_pretrained(spec["out"])
+    log(f"merged into {spec['out']}")
+
+
 if __name__ == "__main__":
     command, spec_path = sys.argv[1], sys.argv[2]
     spec = json.loads(Path(spec_path).read_text())
-    {"train": train, "serve": serve}[command](spec)
+    {"train": train, "serve": serve, "merge": merge}[command](spec)

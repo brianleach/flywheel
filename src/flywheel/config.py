@@ -174,10 +174,29 @@ class TrafficLog(Strict):
     """Default: runs/<name>/traffic/*.jsonl. A URL sends records there (allow-remote only)."""
 
 
+class Ollama(Strict):
+    """Serve the champion through the local ollama: merged, converted to GGUF,
+    quantized and created as an ollama model the first time it is served."""
+
+    base_url: str = "http://127.0.0.1:11434"
+    llama_cpp: Path
+    """A llama.cpp checkout; its convert_hf_to_gguf.py writes the GGUF."""
+    quantize: Path = Path("/usr/local/lib/ollama/llama-quantize")
+    quant: str = "Q4_K_M"
+    num_ctx: int = 16384
+    """ollama silently drops the start of a longer prompt, which is where the
+    system prompt and any retrieved text sit."""
+
+
 class Serve(Strict):
-    engine: Literal["builtin", "vllm"] = "builtin"
+    engine: Literal["builtin", "vllm", "ollama"] = "builtin"
     """builtin: the backend's own server (mlx_lm.server, or transformers+PEFT
-    for torch and cuda). vllm: CUDA only, not built yet."""
+    for torch and cuda). ollama: see `Ollama`; streams and runs much faster.
+    vllm: CUDA only, not built yet."""
+    ollama: Ollama | None = None
+    api_key_env: str | None = None
+    """When set, the proxy refuses requests without this variable's value as a
+    bearer token. Set it before the proxy is reachable from anywhere else."""
     host: str = "127.0.0.1"
     port: int = 8100
     backend_port: int | None = None
@@ -185,6 +204,14 @@ class Serve(Strict):
     log: TrafficLog = TrafficLog()
     max_tokens: int = 512
     startup_timeout_s: float = 900.0
+    shadow_queue: int = 100
+    """Shadow requests waiting beyond this are refused with 429."""
+
+    @model_validator(mode="after")
+    def _ollama_needs_settings(self):
+        if self.engine == "ollama" and self.ollama is None:
+            raise ValueError("serve.engine ollama needs serve.ollama")
+        return self
 
 
 class Scoreboard(Strict):
@@ -222,6 +249,7 @@ class Config(Strict):
             "teacher labeler": self.labeler.teacher and self.labeler.teacher.base_url,
             "judge": self.eval.judge and self.eval.judge.base_url,
             "traffic judge": self.traffic_eval and self.traffic_eval.judge.base_url,
+            "ollama engine": self.serve.ollama and self.serve.ollama.base_url,
             "traffic log sink": self.serve.log.sink if _is_url(self.serve.log.sink) else None,
         }
         for purpose, url in urls.items():
@@ -273,6 +301,8 @@ def load_config(path: Path) -> Config:
         if isinstance(source, FileSource):
             config.sources[i] = FileSource(type="file", path=_resolve(base, source.path))
     config.eval.path = _resolve(base, config.eval.path)
+    if config.serve.ollama is not None:
+        config.serve.ollama.llama_cpp = _resolve(base, config.serve.ollama.llama_cpp)
     if config.train.python is not None:
         config.train.python = config.train.python.expanduser()
     return config.model_copy(update=resolved)

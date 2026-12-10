@@ -14,6 +14,7 @@ import httpx
 
 from flywheel import preflight
 from flywheel.backends import get_backend
+from flywheel.ollama_engine import OllamaServer
 from flywheel.proxy import PROBE_HEADER, TrafficLog, make_proxy
 from flywheel.refs import adapter_for
 from flywheel.server import ModelServer
@@ -35,16 +36,25 @@ def serve(ctx: Context, check: bool = False, seconds: float | None = None) -> di
     traffic = None
     if log_cfg.enabled:
         traffic = TrafficLog(traffic_dir(cfg), log_cfg.sink, cfg.data_policy)
-    backend_port = cfg.serve.backend_port or cfg.serve.port + 1
-    server = ModelServer(
-        get_backend(cfg),
-        adapter_for(ctx, ref),
-        "127.0.0.1",
-        backend_port,
-        f"{cfg.name}:{ref}",
-        cfg.runs_dir / "serve" / "server.log",
-        cfg.serve.startup_timeout_s,
-    )
+    api_key = None
+    if cfg.serve.api_key_env:
+        api_key = os.environ.get(cfg.serve.api_key_env)
+        if not api_key:
+            raise RuntimeError(f"serve.api_key_env names {cfg.serve.api_key_env}, which is not set")
+    if cfg.serve.engine == "ollama":
+        server = OllamaServer(ctx, ref)
+        model_name = server.model
+    else:
+        model_name = f"{cfg.name}:{ref}"
+        server = ModelServer(
+            get_backend(cfg),
+            adapter_for(ctx, ref),
+            "127.0.0.1",
+            cfg.serve.backend_port or cfg.serve.port + 1,
+            model_name,
+            cfg.runs_dir / "serve" / "server.log",
+            cfg.serve.startup_timeout_s,
+        )
     session = None
     proxy = None
     try:
@@ -54,8 +64,8 @@ def serve(ctx: Context, check: bool = False, seconds: float | None = None) -> di
         def on_served(prompt_tokens, completion_tokens):
             reg.add_served(session, prompt_tokens, completion_tokens)
 
-        proxy = make_proxy(cfg.serve.host, cfg.serve.port, server.url, f"{cfg.name}:{ref}",
-                           traffic, on_served)  # fmt: skip
+        proxy = make_proxy(cfg.serve.host, cfg.serve.port, server.url, model_name,
+                           traffic, on_served, api_key, cfg.serve.shadow_queue)  # fmt: skip
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
         url = f"http://{cfg.serve.host}:{cfg.serve.port}/v1"
         pidfile(ctx).parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +75,10 @@ def serve(ctx: Context, check: bool = False, seconds: float | None = None) -> di
             response = httpx.post(
                 f"{url}/chat/completions",
                 json={"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 16},
-                headers={PROBE_HEADER: "1"},
+                headers={
+                    PROBE_HEADER: "1",
+                    **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
+                },
                 timeout=cfg.serve.startup_timeout_s,
             )
             response.raise_for_status()

@@ -79,6 +79,26 @@ What it takes:
 - **Privacy:** users' questions start going to the box. The site's privacy
   terms should cover it before it ships.
 
+### How shadow mode is wired
+
+- **flywheel** (`configs/insert-coin.yaml`): `serve.engine: ollama` merges
+  the champion, converts it to a Q4_K_M GGUF with llama.cpp and serves it
+  through the local ollama, which streams and is much faster than the
+  builtin server. `serve.api_key_env: FLYWHEEL_SERVE_KEY` makes the proxy
+  refuse requests without that bearer token.
+- **The proxy**: a request with `X-Flywheel-Shadow: 1` is answered 202 at
+  once and generated afterwards, one at a time, then logged with
+  `"shadow": true`. The site never waits on the box, and the tunnel's
+  100-second limit never applies. More than `serve.shadow_queue` (100)
+  waiting are refused with 429.
+- **The tunnel**: `flywheel.example.com` is a CNAME to the box's
+  existing Cloudflare tunnel; its ingress rule points at the proxy on
+  127.0.0.1:8200.
+- **Insert Coin**: `apps/web/lib/shadow.ts` posts the system prompt and
+  the message text (no user id) from the chat route in `after()`, once
+  the response has gone. Off unless `FLYWHEEL_SHADOW_URL` and
+  `FLYWHEEL_SHADOW_KEY` are set in Vercel.
+
 ## Step 3: answer a slice for real, with fallback
 
 Once shadow data shows the champion matching Claude on some kind of

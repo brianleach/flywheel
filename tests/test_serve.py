@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -7,7 +8,7 @@ import pytest
 
 from flywheel.datasets import read_jsonl
 from flywheel.policy import PolicyViolation
-from flywheel.proxy import TrafficLog, assemble_stream, make_proxy
+from flywheel.proxy import SHADOW_HEADER, TrafficLog, assemble_stream, make_proxy
 from flywheel.sources import traffic_dir
 from flywheel.stages import serve as serve_module
 from flywheel.stages.collect import collect
@@ -88,7 +89,7 @@ def test_served_traffic_feeds_collect_but_probes_do_not(ctx, fake_server, upstre
     ctx.config.serve.port = free_port()
     serve(ctx, check=True)
     log = TrafficLog(traffic_dir(ctx.config), None, "local-only")
-    proxy = make_proxy("127.0.0.1", 0, upstream, "smoke:base", log, lambda p, c: None)
+    proxy = make_proxy("127.0.0.1", 0, upstream, "smoke:base", log, lambda p, c: None, None, 10)
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{proxy.server_address[1]}/v1/chat/completions"
     reply = httpx.post(url, json={"messages": [{"role": "user", "content": "What is jade?"}]})
@@ -112,7 +113,7 @@ def test_local_only_refuses_a_remote_log_sink_past_config_validation(ctx, fake_s
 
 def test_proxy_binds_loopback_only(upstream):
     with pytest.raises(PolicyViolation):
-        make_proxy("0.0.0.0", 0, upstream, "m", None, lambda p, c: None)
+        make_proxy("0.0.0.0", 0, upstream, "m", None, lambda p, c: None, None, 10)
 
 
 def test_assemble_stream():
@@ -133,4 +134,61 @@ def test_serve_refuses_beside_a_training_run(ctx, fake_server):
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.write_text(str(os.getpid()))
     with pytest.raises(RuntimeError, match="training run"):
+        serve(ctx, check=True)
+
+
+def proxy_url(upstream, log=None, api_key=None, shadow_queue=10):
+    proxy = make_proxy("127.0.0.1", 0, upstream, "m", log, lambda p, c: None, api_key, shadow_queue)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    return proxy, f"http://127.0.0.1:{proxy.server_address[1]}/v1/chat/completions"
+
+
+QUESTION = {"messages": [{"role": "user", "content": "What is jade?"}]}
+
+
+def test_proxy_with_a_key_refuses_requests_without_it(upstream):
+    proxy, url = proxy_url(upstream, api_key="s3cret")
+    assert httpx.post(url, json=QUESTION).status_code == 401
+    assert (
+        httpx.post(url, json=QUESTION, headers={"Authorization": "Bearer nope"}).status_code == 401
+    )
+    assert httpx.get(url.replace("/chat/completions", "/models")).status_code == 401
+    ok = httpx.post(url, json=QUESTION, headers={"Authorization": "Bearer s3cret"})
+    assert ok.status_code == 200
+    proxy.shutdown()
+
+
+def test_shadow_requests_are_queued_then_answered_and_logged(ctx, upstream):
+    log = TrafficLog(traffic_dir(ctx.config), None, "local-only")
+    proxy, url = proxy_url(upstream, log)
+    reply = httpx.post(url, json={**QUESTION, "stream": True}, headers={SHADOW_HEADER: "1"})
+    assert reply.status_code == 202
+    for _ in range(50):
+        if list(traffic_dir(ctx.config).glob("*.jsonl")):
+            break
+        time.sleep(0.05)
+    record = next(read_jsonl(next(traffic_dir(ctx.config).glob("*.jsonl"))))
+    assert record["shadow"] is True
+    assert record["response"]["choices"][0]["message"]["content"] == "echo What is jade?"
+    proxy.shutdown()
+
+
+def test_a_full_shadow_queue_refuses_with_429():
+    import socket
+
+    silent = socket.socket()  # accepts connections and never answers: the queue backs up
+    silent.bind(("127.0.0.1", 0))
+    silent.listen()
+    proxy, url = proxy_url(f"http://127.0.0.1:{silent.getsockname()[1]}", shadow_queue=1)
+    shadow = {SHADOW_HEADER: "1"}
+    statuses = [httpx.post(url, json=QUESTION, headers=shadow).status_code for _ in range(4)]
+    assert statuses[0] == 202 and statuses[-1] == 429
+    proxy.shutdown()
+    silent.close()
+
+
+def test_serve_refuses_to_start_when_its_key_variable_is_unset(ctx, fake_server, monkeypatch):
+    ctx.config.serve.api_key_env = "FLYWHEEL_TEST_KEY"
+    monkeypatch.delenv("FLYWHEEL_TEST_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="FLYWHEEL_TEST_KEY"):
         serve(ctx, check=True)
