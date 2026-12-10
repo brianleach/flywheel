@@ -53,6 +53,9 @@ class TeacherLabeler(Strict):
     timeout_s: float = 300.0
     limit: int | None = None
     """Label at most this many rows per run (the rest wait for the next run)."""
+    reasoning_effort: str | None = None
+    """Sent as-is. "none" turns thinking off on ollama, where a thinking
+    model otherwise spends max_tokens thinking and answers nothing."""
     unload_ollama: bool = False
     """After labeling, ask ollama (at this base_url's host) to unload the
     model, so the train preflight finds the GPU free."""
@@ -120,6 +123,9 @@ class Judge(Strict):
     timeout_s: float = 300.0
     unload_ollama: bool = False
     """Unload the judge from ollama when judging ends, so the GPU is free."""
+    reasoning_effort: str | None = None
+    """Sent as-is; "none" turns thinking off on ollama. A judge replies in a
+    few tokens, so a thinking judge needs it."""
 
 
 class Eval(Strict):

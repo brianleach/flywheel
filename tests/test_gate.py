@@ -257,6 +257,40 @@ def test_traffic_judge_respects_local_only(make_config):
         )
 
 
+def reply_client(reply, seen=None):
+    import json as _json
+
+    import httpx
+
+    from flywheel.openai_client import ChatClient
+
+    def handle(request):
+        if seen is not None:
+            seen.append(_json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
+    return ChatClient(
+        "http://127.0.0.1:9/v1", "j", "local-only", "judge",
+        transport=httpx.MockTransport(handle), reasoning_effort="none",
+    )  # fmt: skip
+
+
+def test_a_judge_reply_without_a_verdict_is_an_error(two_runs):
+    row = two_runs.task.normalize({"messages": [{"role": "user", "content": "Q?"}]})
+    with pytest.raises(gate_module.JudgeError, match="reasoning_effort"):
+        gate_module.judge_pair(reply_client(""), "Q?", "a", "b")
+    with pytest.raises(gate_module.JudgeError):
+        gate_module.judge_one(reply_client("<think>hmm</think>"), two_runs, row, "a")
+    assert gate_module.judge_pair(reply_client("2"), "Q?", "a", "b") == 2
+    assert gate_module.judge_one(reply_client("10"), two_runs, row, "a") == 1.0
+
+
+def test_reasoning_effort_is_sent_with_each_request():
+    seen = []
+    gate_module.judge_pair(reply_client("1", seen), "Q?", "a", "b")
+    assert seen[0]["reasoning_effort"] == "none"
+
+
 def test_judge_scores_respect_local_only(two_runs, monkeypatch):
     from flywheel.config import Judge
     from flywheel.policy import PolicyViolation

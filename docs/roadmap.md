@@ -169,6 +169,19 @@ on macOS. Still open: the license, a public example dataset larger than
 smoke, and the fresh-clone test.
 **Write-up artifact:** the quickstart.
 
+## Found along the way (2026-12-10)
+
+- Thinking models (qwen3, gemma4) spend a short max_tokens thinking and
+  answer nothing through ollama's OpenAI endpoint. Teacher and judge take
+  `reasoning_effort: none`; a judge reply with no verdict is an error.
+- ollama 0.35's Vulkan runner on the Framework crashed loading gemma4 and
+  phi4 models while Qwen models loaded fine, so the example's traffic judge
+  is qwen3:14b, a different size from its qwen3:8b teacher but the same
+  family. The Insert Coin judge (gemma4:26b) has to load before its traffic
+  set reaches 30 rows.
+- The public example ran end to end; both fine-tunes were worse than the
+  base and were rejected (docs/example.md).
+
 ## Open decisions
 
 - **License and visibility.** The repo is private and unlicensed. Apache-2.0

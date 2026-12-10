@@ -31,3 +31,4 @@ def test_example_split_keeps_sets_apart_and_questions_unlabeled():
 def test_example_config_loads():
     cfg = load_config(ROOT / "configs/example.yaml")
     assert cfg.traffic_eval.judge.model != cfg.labeler.teacher.model
+    assert cfg.traffic_eval.judge.reasoning_effort == "none"

@@ -54,6 +54,17 @@ Which answer is more correct and more useful to the person who asked? Reply
 with 1 or 2, or 0 if they are equally good, and nothing else."""
 
 
+class JudgeError(RuntimeError):
+    """A judge reply with no verdict in it. Scoring it as a tie or a zero would
+    let a misconfigured judge pass or fail every candidate without a word."""
+
+    def __init__(self, reply: str):
+        super().__init__(
+            f"the judge's reply has no verdict: {reply!r}. A thinking model spends its "
+            f"few tokens thinking; set reasoning_effort: none on the judge"
+        )
+
+
 def answers_path(ctx: Context, ref: str, evals: EvalSet) -> Path:
     return ctx.config.runs_dir / "gate" / f"{ref}-{evals.hash}.jsonl"
 
@@ -109,6 +120,7 @@ def judge_scores(ctx: Context, ref: str, evals: EvalSet, answers: list[str]) -> 
         "judge",
         judge.api_key_env,
         judge.timeout_s,
+        reasoning_effort=judge.reasoning_effort,
     )
     scores = []
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,7 +143,9 @@ def judge_one(client: ChatClient, ctx: Context, row: dict, answer: str) -> float
     )
     reply = THINK.sub("", client.complete([{"role": "user", "content": prompt}], 16))
     found = re.search(r"\b(10|[1-9])\b", reply)
-    return (int(found.group(1)) - 1) / 9 if found else 0.0
+    if not found:
+        raise JudgeError(reply)
+    return (int(found.group(1)) - 1) / 9
 
 
 def row_scores(ctx: Context, ref: str, evals: EvalSet) -> tuple[list[str], list[float]]:
@@ -197,11 +211,13 @@ def compare_refs(
 
 
 def judge_pair(client: ChatClient, question: str, first: str, second: str) -> int:
-    """1 or 2 for the better answer, 0 for a tie or a reply that names neither."""
+    """1 or 2 for the better answer, 0 for a tie."""
     prompt = PAIRWISE_PROMPT.format(question=question, first=first, second=second)
     reply = THINK.sub("", client.complete([{"role": "user", "content": prompt}], 16))
     found = re.search(r"\b([012])\b", reply)
-    return int(found.group(1)) if found else 0
+    if not found:
+        raise JudgeError(reply)
+    return int(found.group(1))
 
 
 def pairwise_scores(
@@ -221,6 +237,7 @@ def pairwise_scores(
         "traffic judge",
         judge.api_key_env,
         judge.timeout_s,
+        reasoning_effort=judge.reasoning_effort,
     )
     scores = []
     path.parent.mkdir(parents=True, exist_ok=True)

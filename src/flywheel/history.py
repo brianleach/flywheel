@@ -49,7 +49,7 @@ def render(rows: list[dict]) -> str:
         lines.append(
             f"{r['date']:10}  {r['run']:24}  {r['rows']:>5}  "
             f"{'' if r['new_rows'] is None else r['new_rows']:>5}  "
-            f"{'' if r['train_hours'] is None else f'{r["train_hours"]:.1f}':>7}  "
+            f"{'' if r['train_hours'] is None else f'{r["train_hours"]:.2f}':>7}  "
             f"{'' if r['delta'] is None else f'{r["delta"]:+.3f}':>7}  "
             f"{interval(r['interval']) if r['interval'] else '':18}  "
             f"{f'{traffic["preferred"]:.0%} preferred' if traffic else '':16}  "

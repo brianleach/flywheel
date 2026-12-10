@@ -21,6 +21,7 @@ class ChatClient:
         api_key_env: str | None = None,
         timeout_s: float = 300.0,
         transport: httpx.BaseTransport | None = None,
+        reasoning_effort: str | None = None,
     ):
         require_allowed(policy, base_url, purpose)
         headers = {}
@@ -30,6 +31,7 @@ class ChatClient:
                 raise RuntimeError(f"environment variable {api_key_env} is not set")
             headers["Authorization"] = f"Bearer {key}"
         self.model = model
+        self.extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
         self.http = httpx.Client(
             base_url=base_url.rstrip("/"),
             headers=headers,
@@ -47,6 +49,7 @@ class ChatClient:
                 "max_tokens": max_tokens,
                 "temperature": temperature,
                 "stream": False,
+                **self.extra,
             },
         )
         response.raise_for_status()

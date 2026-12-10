@@ -18,6 +18,8 @@ labeler:
     base_url: http://127.0.0.1:11434/v1
     model: qwen3:8b
     max_tokens: 256
+    # Without this qwen3 spends the 256 tokens thinking and answers nothing.
+    reasoning_effort: none
     unload_ollama: true
   spot_check:
     sample: 10
@@ -46,9 +48,13 @@ traffic_eval:
   fraction: 0.2
   size: 60
   min_rows: 30
+  # A judge from another family than the teacher is better (it has no taste
+  # for the teacher's style); gemma4 and phi4 crash ollama 0.35's Vulkan
+  # runner on the Framework, so this one is a Qwen of a different size.
   judge:
     base_url: http://127.0.0.1:11434/v1
-    model: gemma4:e4b
+    model: qwen3:14b
+    reasoning_effort: none
     unload_ollama: true
 gate:
   margin: 0.01

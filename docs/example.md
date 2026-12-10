@@ -17,13 +17,33 @@ uv run python examples/dolly/prepare.py
 600 labeled rows to start from, 100 held-out eval rows, and about 1,070
 unlabeled questions that stand in for users.
 
+## What happened on the Framework (2026-12-10)
+
+Every stage ran on the GPU, about 7 minutes a cycle on Qwen3-0.6B. Neither
+fine-tune beat the base, and the gate said so:
+
+| Run | Trained on | Eval file (token F1) | Held-out traffic | Gate |
+|---|---|---|---|---|
+| `example-06643b67cb` | 600 Dolly rows | 0.485 vs 0.497, delta -0.012 [-0.073, +0.051] | not enough rows yet | rejected |
+| `example-1c2342c24a` | + 148 traffic rows labeled by qwen3:8b | 0.481 vs 0.497, delta -0.016 [-0.078, +0.048] | judge preferred the base on 30 of 50, the candidate on 7 | rejected |
+
+The base already answers closed questions about a passage well, and a LoRA
+on 600 to 750 rows of Dolly's longer, uneven answers pulls it off. The loop
+did what it is for: no worse model reached the champion slot. Smaller
+learning rates and a weaker base are the obvious next things to try.
+
+Two lessons from the run are now in the code: a thinking teacher or judge
+needs `reasoning_effort: none` (qwen3 otherwise spends max_tokens thinking
+and answers nothing), and a judge reply with no verdict stops the gate
+instead of counting as a tie.
+
 ## 2. The first cycle
 
 ```bash
 uv run flywheel doctor -c configs/example.yaml
 uv run flywheel run -c configs/example.yaml --stage all
 uv run flywheel compare <run> -c configs/example.yaml   # read the report
-uv run flywheel promote <run> -c configs/example.yaml --approve
+uv run flywheel promote <run> -c configs/example.yaml --approve   # if it passed
 ```
 
 Collect versions the data, label has nothing to label, train fine-tunes

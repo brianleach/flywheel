@@ -71,6 +71,7 @@ def apply_teacher(
         "teacher labeler",
         teacher.api_key_env,
         teacher.timeout_s,
+        reasoning_effort=teacher.reasoning_effort,
     )
     labeler = f"teacher:{teacher.model}"
     out, asked = [], 0

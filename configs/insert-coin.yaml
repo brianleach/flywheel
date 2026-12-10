@@ -62,9 +62,13 @@ traffic_eval:
   fraction: 0.2
   size: 100
   min_rows: 30
+  # gemma4 thinks, and a judge answers in a few tokens. On 2026-12-10
+  # gemma4:26b crashed ollama 0.35's Vulkan runner on load every time; the
+  # gate stops with an error rather than guessing if it still does.
   judge:
     base_url: http://127.0.0.1:11434/v1
     model: gemma4:26b
+    reasoning_effort: none
     unload_ollama: true
 gate:
   margin: 0.01
