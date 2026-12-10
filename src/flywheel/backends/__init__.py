@@ -13,12 +13,14 @@ import os
 import re
 import subprocess
 import sys
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 
 from flywheel.config import Config
 
 WORKER = Path(__file__).parent / "torch_worker.py"
+MLX_PROGRESS = re.compile(r"^\s*\d+\s+(val\s+)?[\d.]+\s|Iter \d+")
 
 
 class BackendError(RuntimeError):
@@ -59,6 +61,7 @@ class Backend(ABC):
     def train(self, run_dir: Path, steps: int, init_adapter: Path | None, log) -> dict:
         command = self.train_command(run_dir, steps, init_adapter)
         log_path = run_dir / "train.log"
+        started = time.time()
         with open(log_path, "a") as out:
             proc = subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=self.env()
@@ -66,13 +69,18 @@ class Backend(ABC):
             for line in proc.stdout:
                 out.write(line)
                 out.flush()
-                if '"step"' in line or "done" in line or "Iter" in line:
+                if '"step"' in line or "done" in line or MLX_PROGRESS.match(line):
                     log(f"train: {line.rstrip()}")
             code = proc.wait()
         if code != 0:
             tail = "".join(log_path.read_text().splitlines(keepends=True)[-20:])
             raise BackendError(f"{self.name} training exited {code}; see {log_path}\n{tail}")
-        return self.read_metrics(run_dir, log_path.read_text())
+        metrics = self.read_metrics(run_dir, log_path.read_text())
+        # Wall time, model load included, for backends that do not time their
+        # own steps; train.max_hours reads it.
+        metrics.setdefault("seconds", time.time() - started)
+        metrics.setdefault("steps_timed", steps)
+        return metrics
 
 
 class TorchBackend(Backend):
@@ -200,13 +208,17 @@ class MlxBackend(Backend):
         return str(out)
 
     def read_metrics(self, run_dir: Path, log_text: str) -> dict:
-        def last(pattern):
-            found = re.findall(pattern, log_text)
-            return float(found[-1]) if found else None
+        def last(*patterns):
+            for pattern in patterns:
+                if found := re.findall(pattern, log_text, re.MULTILINE):
+                    return float(found[-1])
+            return None
 
+        # mlx-lm 0.32 prints a table ("  10    1.234 ↓    512    5.0k" and
+        # "  10    val 2.500    1.00s"); older releases print "Iter 10: Train loss".
         return {
-            "final_train_loss": last(r"[Tt]rain loss[:\s]+([\d.]+)"),
-            "valid_loss": last(r"[Vv]al loss[:\s]+([\d.]+)"),
+            "final_train_loss": last(r"^\s*\d+\s+([\d.]+)\s+\S", r"[Tt]rain loss[:\s]+([\d.]+)"),
+            "valid_loss": last(r"^\s*\d+\s+val\s+([\d.]+)", r"[Vv]al loss[:\s]+([\d.]+)"),
         }
 
     def adapter_path(self, run_dir: Path) -> Path:

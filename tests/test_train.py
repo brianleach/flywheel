@@ -185,6 +185,33 @@ def test_mlx_backend_config_and_server(make_config, tmp_path):
     assert server[-2:] == ["--adapter-path", str(run_dir / "adapters")]
 
 
+def test_mlx_metrics_parse_the_032_table():
+    backend = MlxBackend.__new__(MlxBackend)
+    text = (
+        "  mlx_lm.lora\n"
+        "    10    1.234 ↓    512    5.0k\n"
+        "    10    val 2.500    1.00s\n"
+        "  save  0000010_adapters.safetensors\n"
+        "    20    0.987 ↓    498    10.1k\n"
+        "    20    val 2.100    1.02s\n"
+    )
+    assert backend.read_metrics(None, text) == {"final_train_loss": 0.987, "valid_loss": 2.1}
+
+
+def test_backend_train_times_backends_that_do_not(make_config, tmp_path, monkeypatch):
+    backend = MlxBackend(make_config(**{"train.backend": "mlx"}))
+    monkeypatch.setattr(
+        backend,
+        "train_command",
+        lambda *a: ["python3", "-c", "print('    1    0.5 ↓    9    0.1k')"],
+    )
+    lines = []
+    metrics = backend.train(tmp_path, 1, None, lines.append)
+    assert metrics["final_train_loss"] == 0.5
+    assert metrics["seconds"] > 0 and metrics["steps_timed"] == 1
+    assert lines == ["train:     1    0.5 ↓    9    0.1k"]
+
+
 def test_mlx_metrics_parse():
     backend = MlxBackend.__new__(MlxBackend)
     text = (
