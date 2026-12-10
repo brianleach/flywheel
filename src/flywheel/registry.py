@@ -80,6 +80,12 @@ class Registry:
             (hash_, model, kind, str(path), rows, parent, time.time()),
         )
 
+    def get_dataset(self, model, kind, hash_) -> sqlite3.Row | None:
+        rows = self.query(
+            "SELECT * FROM datasets WHERE model=? AND kind=? AND hash=?", (model, kind, hash_)
+        )
+        return rows[0] if rows else None
+
     def latest_dataset(self, model, kind) -> sqlite3.Row | None:
         rows = self.query(
             "SELECT * FROM datasets WHERE model=? AND kind=? ORDER BY created DESC, rowid DESC "

@@ -27,6 +27,12 @@ train:
   python: ~/venvs/lora-rocm72/bin/python
   env:
     PYTORCH_ALLOC_CONF: expandable_segments:True
+  # Each night trains from the champion on the rows it has not seen plus as
+  # many replayed rows, capped at 6 hours so label and the 100-row gate
+  # (about 2.2 h) still fit before morning.
+  warm_start:
+    replay: 1.0
+  max_hours: 6
   hyperparameters:
     rank: 16
     alpha: 32

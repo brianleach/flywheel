@@ -89,6 +89,12 @@ class Hyperparameters(Strict):
     """mlx only: how many layers get adapters."""
 
 
+class WarmStart(Strict):
+    replay: float = Field(1.0, ge=0)
+    """Earlier rows replayed per new row, so the new rows do not wash out
+    what the champion already knew."""
+
+
 class Train(Strict):
     backend: Literal["mlx", "torch", "cuda"]
     method: Literal["lora", "qlora"] = "lora"
@@ -98,6 +104,12 @@ class Train(Strict):
     hyperparameters: Hyperparameters = Hyperparameters()
     preflight: bool = True
     """torch: refuse to train beside a running model server or loaded ollama model."""
+    warm_start: WarmStart | None = None
+    """Train from the champion's adapter on rows it has not seen, plus replay,
+    instead of from the base on everything. Unset for a full retrain."""
+    max_hours: float | None = Field(None, gt=0)
+    """Cap steps so training ends within this many hours, at the step time
+    measured on this model's last run with the same backend."""
 
 
 class Judge(Strict):

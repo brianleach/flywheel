@@ -42,8 +42,9 @@ class Backend(ABC):
         return max(1, math.ceil(train_rows * hp.epochs / (hp.batch_size * hp.grad_accum)))
 
     @abstractmethod
-    def train_command(self, run_dir: Path, train_rows: int) -> list[str]:
-        """Write whatever the backend needs into run_dir and return the command."""
+    def train_command(self, run_dir: Path, steps: int, init_adapter: Path | None) -> list[str]:
+        """Write whatever the backend needs into run_dir and return the command.
+        init_adapter: start from these adapter weights instead of a fresh adapter."""
 
     @abstractmethod
     def read_metrics(self, run_dir: Path, log_text: str) -> dict: ...
@@ -55,8 +56,8 @@ class Backend(ABC):
     def server_command(self, adapter: Path | None, host: str, port: int, name: str) -> list[str]:
         """A command that serves the base model (plus adapter) until killed."""
 
-    def train(self, run_dir: Path, train_rows: int, log) -> dict:
-        command = self.train_command(run_dir, train_rows)
+    def train(self, run_dir: Path, steps: int, init_adapter: Path | None, log) -> dict:
+        command = self.train_command(run_dir, steps, init_adapter)
         log_path = run_dir / "train.log"
         with open(log_path, "a") as out:
             proc = subprocess.Popen(
@@ -87,16 +88,17 @@ class TorchBackend(Backend):
             **extra,
         }
 
-    def train_command(self, run_dir: Path, train_rows: int) -> list[str]:
+    def train_command(self, run_dir: Path, steps: int, init_adapter: Path | None) -> list[str]:
         if self.config.train.method == "qlora":
             raise NotImplementedError(
                 "QLoRA on the torch backend needs bitsandbytes for this GPU, which is unproven on "
                 "ROCm gfx1151 and on aarch64 CUDA. Use method: lora, or the mlx backend."
             )
         hp = self.config.train.hyperparameters.model_dump()
-        hp["max_steps"] = self.steps(train_rows)
+        hp["max_steps"] = steps
         spec = self.spec(
             run_dir=str(run_dir),
+            init_adapter=str(init_adapter) if init_adapter else None,
             train_file=str(run_dir / "data" / "train.jsonl"),
             valid_file=str(run_dir / "data" / "valid.jsonl"),
             hyperparameters=hp,
@@ -147,7 +149,7 @@ class MlxBackend(Backend):
 
     name = "mlx"
 
-    def train_command(self, run_dir: Path, train_rows: int) -> list[str]:
+    def train_command(self, run_dir: Path, steps: int, init_adapter: Path | None) -> list[str]:
         import yaml
 
         hp = self.config.train.hyperparameters
@@ -162,7 +164,7 @@ class MlxBackend(Backend):
             "num_layers": hp.num_layers,
             "batch_size": hp.batch_size,
             "grad_accumulation_steps": hp.grad_accum,
-            "iters": self.steps(train_rows),
+            "iters": steps,
             "learning_rate": hp.learning_rate,
             "adapter_path": str(adapter),
             "save_every": hp.save_steps,
@@ -179,6 +181,8 @@ class MlxBackend(Backend):
         if (adapter / "adapters.safetensors").exists():
             # mlx-lm resumes the weights, not the step count or optimizer.
             settings["resume_adapter_file"] = str(adapter / "adapters.safetensors")
+        elif init_adapter:
+            settings["resume_adapter_file"] = str(init_adapter / "adapters.safetensors")
         (run_dir / "mlx-lora.yaml").write_text(yaml.safe_dump(settings, sort_keys=False))
         return [self.python, "-m", "mlx_lm", "lora", "--config", str(run_dir / "mlx-lora.yaml")]
 

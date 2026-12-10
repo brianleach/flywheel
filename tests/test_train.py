@@ -7,7 +7,8 @@ import yaml
 
 from flywheel import preflight
 from flywheel.backends import MlxBackend, TorchBackend
-from flywheel.datasets import save_version
+from flywheel.config import WarmStart
+from flywheel.datasets import load_version, save_version
 from flywheel.stages import train as train_module
 from flywheel.stages.collect import collect
 from flywheel.stages.label import label
@@ -17,17 +18,25 @@ from flywheel.stages.train import EvalLeak, run_id, train
 class FakeBackend:
     name = "fake"
 
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, seconds=None):
         self.fail = fail
-        self.calls = 0
+        self.seconds = seconds
+        self.calls = []
 
-    def train(self, run_dir, train_rows, log):
-        self.calls += 1
+    def steps(self, train_rows):
+        return 100
+
+    def train(self, run_dir, steps, init_adapter, log):
+        self.calls.append({"steps": steps, "init": init_adapter})
         if self.fail:
             raise RuntimeError("boom")
         assert (run_dir / "data" / "train.jsonl").exists()
         (run_dir / "adapter").mkdir(parents=True)
-        return {"final_train_loss": 0.1, "train_rows": train_rows}
+        rows = (run_dir / "data" / "train.jsonl").read_text().splitlines()
+        metrics = {"final_train_loss": 0.1, "train_rows": len(rows), "steps": steps}
+        if self.seconds:
+            metrics.update(seconds=self.seconds, steps_timed=steps)
+        return metrics
 
     def adapter_path(self, run_dir):
         return run_dir / "adapter"
@@ -55,7 +64,7 @@ def test_train_records_a_run_and_is_idempotent(labeled, monkeypatch):
     assert json.loads(run["metrics"])["train_rows"] == 13
     assert json.loads(run["params"])["valid_rows"] == 1
     second = train(labeled)
-    assert second["skipped"] and backend.calls == 1
+    assert second["skipped"] and len(backend.calls) == 1
 
 
 def test_failed_training_is_recorded(labeled, monkeypatch):
@@ -107,10 +116,23 @@ def test_train_refuses_beside_loaded_ollama(labeled, monkeypatch):
 
 
 def test_run_id_follows_settings(ctx):
-    a = run_id(ctx, "abc")
+    a = run_id(ctx, "abc", None)
     ctx.config.train.hyperparameters.rank = 8
-    assert run_id(ctx, "abc") != a
-    assert run_id(ctx, "abd") != run_id(ctx, "abc")
+    assert run_id(ctx, "abc", None) != a
+    assert run_id(ctx, "abd", None) != run_id(ctx, "abc", None)
+
+
+def test_run_id_ignores_unset_new_settings(ctx):
+    # Ids from before warm_start and max_hours existed must still match, or
+    # an unchanged dataset retrains from scratch.
+    before = run_id(ctx, "abc", None)
+    ctx.config.train.warm_start = WarmStart()
+    assert run_id(ctx, "abc", "smoke-x") != before
+    ctx.config.train.warm_start = None
+    ctx.config.train.max_hours = 6
+    assert run_id(ctx, "abc", None) != before
+    ctx.config.train.max_hours = None
+    assert run_id(ctx, "abc", None) == before
 
 
 def test_torch_backend_spec(make_config, tmp_path):
@@ -118,7 +140,7 @@ def test_torch_backend_spec(make_config, tmp_path):
     backend = TorchBackend(cfg)
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    command = backend.train_command(run_dir, 13)
+    command = backend.train_command(run_dir, 30, None)
     assert command[2:] == ["train", str(run_dir / "spec.json")]
     spec = json.loads((run_dir / "spec.json").read_text())
     assert spec["hyperparameters"]["max_steps"] == 30
@@ -131,7 +153,7 @@ def test_torch_backend_spec(make_config, tmp_path):
 def test_torch_backend_refuses_qlora(make_config, tmp_path):
     cfg = make_config(**{"train.method": "qlora"})
     with pytest.raises(NotImplementedError, match="bitsandbytes"):
-        TorchBackend(cfg).train_command(tmp_path, 13)
+        TorchBackend(cfg).train_command(tmp_path, 30, None)
 
 
 def test_steps_from_epochs(make_config):
@@ -147,7 +169,7 @@ def test_mlx_backend_config_and_server(make_config, tmp_path):
     run_dir = tmp_path / "run"
     (run_dir / "adapters").mkdir(parents=True)
     (run_dir / "adapters" / "adapters.safetensors").write_bytes(b"")
-    command = backend.train_command(run_dir, 13)
+    command = backend.train_command(run_dir, 30, None)
     assert command[1:4] == ["-m", "mlx_lm", "lora"]
     settings = yaml.safe_load((run_dir / "mlx-lora.yaml").read_text())
     assert settings["iters"] == 30 and settings["mask_prompt"] is True
@@ -183,7 +205,7 @@ def test_cuda_backend_trains_like_torch_and_refuses_vllm(make_config, tmp_path):
     cfg = make_config(**{"train.backend": "cuda"})
     backend = get_backend(cfg)
     assert isinstance(backend, CudaBackend)
-    assert backend.train_command(tmp_path, 13)[2] == "train"
+    assert backend.train_command(tmp_path, 30, None)[2] == "train"
     assert backend.server_command(None, "127.0.0.1", 9000, "m")[2] == "serve"
     cfg = make_config(**{"train.backend": "cuda", "serve.engine": "vllm"})
     with pytest.raises(NotImplementedError, match="vLLM"):
@@ -197,3 +219,110 @@ def test_torch_and_mlx_refuse_vllm(make_config):
         cfg = make_config(**{"train.backend": backend, "serve.engine": "vllm"})
         with pytest.raises(NotImplementedError):
             get_backend(cfg).server_command(None, "127.0.0.1", 9000, "m")
+
+
+def champion_on(ctx):
+    """Train on the current labeled dataset and make that run the champion."""
+    first = train(ctx)["run"]
+    ctx.registry.record_decision("smoke", first, "base", 1, 0, 0.01, True, "pending_approval")
+    from flywheel.stages.gate import promote
+
+    promote(ctx, first, approve=True)
+    return first
+
+
+def add_labeled_rows(ctx, n):
+    rows = load_version(ctx.registry.latest_dataset("smoke", "labeled")["path"])
+    for i in range(n):
+        rows.append(
+            ctx.task.with_label(
+                ctx.task.normalize({"messages": [{"role": "user", "content": f"New {i}?"}]}),
+                "An answer.",
+                "test",
+            )
+        )
+    digest, path, _ = save_version(ctx.config.data_dir, "labeled", rows, {})
+    ctx.registry.add_dataset("smoke", "labeled", digest, path, len(rows))
+
+
+def test_warm_start_trains_new_rows_and_replay_from_the_champion(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend())
+    first = champion_on(labeled)
+    labeled.config.train.warm_start = WarmStart(replay=1.0)
+    add_labeled_rows(labeled, 4)
+    result = train(labeled)
+    run = labeled.registry.get_run(result["run"])
+    params = json.loads(run["params"])
+    assert params["parent"] == first
+    assert params["new_rows"] == 4 and params["replay_rows"] == 4
+    assert params["train_rows"] + params["valid_rows"] == 8
+    assert backend.calls[-1]["init"] == Path(labeled.registry.get_run(first)["path"]) / "adapter"
+
+
+def test_warm_start_with_nothing_new_trains_nothing(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend())
+    champion_on(labeled)
+    labeled.config.train.warm_start = WarmStart()
+    assert train(labeled) == {"run": None, "skipped": True}
+    assert len(backend.calls) == 1
+
+
+def test_warm_start_from_base_trains_everything(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend())
+    labeled.config.train.warm_start = WarmStart()
+    params = json.loads(labeled.registry.get_run(train(labeled)["run"])["params"])
+    assert params["parent"] is None and params["train_rows"] == 13
+    assert backend.calls[0]["init"] is None
+
+
+def test_warm_start_refuses_a_changed_lora_shape(labeled, monkeypatch):
+    use(monkeypatch, FakeBackend())
+    champion_on(labeled)
+    labeled.config.train.warm_start = WarmStart()
+    labeled.config.train.hyperparameters.rank = 8
+    add_labeled_rows(labeled, 2)
+    with pytest.raises(ValueError, match="rank"):
+        train(labeled)
+
+
+def test_max_hours_caps_steps_at_the_measured_step_time(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend(seconds=100 * 36.0))  # 36 s a step
+    champion_on(labeled)
+    labeled.config.train.max_hours = 0.1  # 360 s: 10 steps
+    add_labeled_rows(labeled, 1)
+    train(labeled)
+    assert backend.calls[-1]["steps"] == 10
+
+
+def test_max_hours_without_a_measurement_does_not_cap(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend())
+    labeled.config.train.max_hours = 0.1
+    train(labeled)
+    assert backend.calls[0]["steps"] == 100
+    assert any("no measured step time" in line for line in labeled.lines)
+
+
+def test_a_resumed_run_keeps_its_step_count(labeled, monkeypatch):
+    use(monkeypatch, FakeBackend(fail=True))
+    with pytest.raises(RuntimeError):
+        train(labeled)
+    rid = labeled.registry.query("SELECT id FROM runs")[0]["id"]
+    labeled.registry.execute(
+        "UPDATE runs SET params=json_set(params, '$.steps', 7) WHERE id=?", (rid,)
+    )
+    backend = use(monkeypatch, FakeBackend())
+    train(labeled)
+    assert backend.calls[0]["steps"] == 7
+
+
+def test_torch_spec_carries_the_init_adapter(make_config, tmp_path):
+    backend = TorchBackend(make_config())
+    backend.train_command(tmp_path, 30, Path("/champ/adapter"))
+    assert json.loads((tmp_path / "spec.json").read_text())["init_adapter"] == "/champ/adapter"
+
+
+def test_mlx_starts_from_the_init_adapter_when_it_has_none_of_its_own(make_config, tmp_path):
+    backend = MlxBackend(make_config(**{"train.backend": "mlx"}))
+    backend.train_command(tmp_path, 30, Path("/champ/adapters"))
+    settings = yaml.safe_load((tmp_path / "mlx-lora.yaml").read_text())
+    assert settings["resume_adapter_file"] == "/champ/adapters/adapters.safetensors"

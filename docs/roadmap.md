@@ -96,6 +96,15 @@ checks that the judge agrees with a person.
 
 **Exit:** an Insert Coin cycle on a day of traffic finishes collect, label,
 train and gate inside 10 hours on the Framework.
+
+Built 2026-12-10: `train.warm_start: {replay}` starts from the champion's
+adapter on rows it has not seen plus replay, refuses a changed LoRA shape,
+and trains nothing when nothing is new; `train.max_hours` caps steps at the
+last measured step time (159 s on Insert Coin, so 6 h is 135 steps, about
+2,160 rows). Run ids from before these settings still match. Labeling only
+the traffic worth labeling is deferred: teacher time is small next to train
+time, and M4 traffic will show whether it matters. The exit needs real
+traffic, so it is checked in M4.
 **Write-up artifact:** hours per cycle, before and after.
 
 ## M4. Close the loop

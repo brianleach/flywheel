@@ -123,6 +123,11 @@ def train(spec):
     adapter = out / "adapter"
     resume = out / "resume.pt"
     done = 0
+    if spec.get("init_adapter") and not resume.exists():
+        set_peft_model_state_dict(
+            model, load_file(Path(spec["init_adapter"]) / "adapter_model.safetensors")
+        )
+        log(f"starting from {spec['init_adapter']}")
     if resume.exists():
         saved = torch.load(resume, weights_only=False)
         if saved["spec"] != spec:
@@ -183,6 +188,7 @@ def train(spec):
     tokenizer.save_pretrained(adapter)
     metrics = {
         "steps": steps,
+        "steps_timed": steps - done,
         "train_rows": len(train_rows),
         "skipped_too_long": skipped,
         "final_train_loss": loss,
