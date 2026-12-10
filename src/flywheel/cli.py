@@ -146,6 +146,18 @@ def scoreboard(config: ConfigOpt) -> None:
 
 
 @app.command()
+def replay(
+    questions: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="JSONL rows")],
+    config: ConfigOpt,
+    count: Annotated[int, typer.Option("--count", help="Questions to send")] = 50,
+) -> None:
+    """Send questions through the running serve proxy, as users would."""
+    from flywheel.replay import replay as do_replay
+
+    typer.echo(f"sent {do_replay(_context(config), questions, count)}")
+
+
+@app.command()
 def doctor(config: ConfigOpt) -> None:
     """Check what this config needs from this machine."""
     from flywheel.doctor import checks

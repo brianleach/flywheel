@@ -1,0 +1,57 @@
+# The public example: reading comprehension from databricks-dolly-15k's
+# closed_qa rows on Qwen3-0.6B. docs/example.md walks through a full loop,
+# traffic included. Prepare the data first:
+#   uv run python examples/dolly/prepare.py
+name: example
+task: lora-llm
+data_policy: local-only
+base_model: Qwen/Qwen3-0.6B
+chat_template_kwargs:
+  enable_thinking: false
+sources:
+  - type: file
+    path: data-in/example/train.jsonl
+  - type: traffic
+labeler:
+  # A larger local model answers the questions the served model was asked.
+  teacher:
+    base_url: http://127.0.0.1:11434/v1
+    model: qwen3:8b
+    max_tokens: 256
+    unload_ollama: true
+  spot_check:
+    sample: 10
+train:
+  # FLYWHEEL_BACKEND and FLYWHEEL_PYTHON set these per machine.
+  backend: torch
+  env:
+    PYTORCH_ALLOC_CONF: expandable_segments:True
+  warm_start:
+    replay: 1.0
+  hyperparameters:
+    rank: 16
+    alpha: 32
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+    learning_rate: 2.0e-4
+    epochs: 1
+    batch_size: 4
+    grad_accum: 2
+    max_seq_len: 1024
+    save_steps: 20
+eval:
+  path: data-in/example/eval.jsonl
+  metric: token_f1
+  max_tokens: 128
+traffic_eval:
+  fraction: 0.2
+  size: 60
+  min_rows: 30
+  judge:
+    base_url: http://127.0.0.1:11434/v1
+    model: gemma4:e4b
+    unload_ollama: true
+gate:
+  margin: 0.01
+serve:
+  port: 8300
+  max_tokens: 256

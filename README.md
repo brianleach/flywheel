@@ -22,8 +22,9 @@ uv run flywheel compare <run> -c configs/smoke.yaml
 ```
 
 The smoke config fine-tunes a 135M model on a few rows in under a minute and
-gates it against the base. For your own model: `flywheel init <name>`
-writes a commented starter config.
+gates it against the base. `docs/example.md` runs the whole loop, traffic
+included, on open data. For your own model: `flywheel init <name>` writes a
+commented starter config.
 
 ## How a cycle is judged
 
