@@ -79,7 +79,13 @@ def generate(ctx: Context, ref: str, evals: EvalSet) -> list[str]:
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         with server, open(path, "a") as out:
-            client = ChatClient(server.url + "/v1", ref, "local-only", "model under test")
+            client = ChatClient(
+                server.url + "/v1",
+                ref,
+                "local-only",
+                "model under test",
+                timeout_s=cfg.eval.timeout_s,
+            )
             for key, row in zip(keys, evals.rows, strict=True):
                 if key in done:
                     continue

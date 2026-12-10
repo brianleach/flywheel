@@ -133,6 +133,9 @@ class Eval(Strict):
     metric: Literal["token_f1", "exact", "contains", "judge"] = "token_f1"
     judge: Judge | None = None
     max_tokens: int = 512
+    timeout_s: float = 900.0
+    """Seconds one answer may take; a long answer from an 8B model on the
+    Framework passed 5 minutes."""
 
     @model_validator(mode="after")
     def _judge_needs_endpoint(self):
