@@ -41,6 +41,11 @@ def held_out_traffic(config: Config, registry: Registry) -> list[dict]:
     return load_version(latest["path"]) if latest else []
 
 
+def load_traffic_eval(config: Config, task: Task, registry: Registry) -> EvalSet:
+    rows = sorted(held_out_traffic(config, registry), key=task.key)
+    return EvalSet(rows=rows, hash=content_hash(rows), keys={task.key(r) for r in rows})
+
+
 def held_out_keys(config: Config, task: Task, registry: Registry) -> set[str]:
     """Every key that must stay out of training: collect drops them, train refuses them."""
     traffic = held_out_traffic(config, registry)

@@ -15,11 +15,12 @@ from pathlib import Path
 from flywheel import preflight, stats
 from flywheel.backends import get_backend
 from flywheel.datasets import canonical, read_jsonl, sha256_text
-from flywheel.evalset import EvalSet, load_eval
+from flywheel.evalset import EvalSet, load_eval, load_traffic_eval
 from flywheel.openai_client import THINK, ChatClient
 from flywheel.refs import adapter_for
 from flywheel.server import ModelServer
 from flywheel.stages import Context, recorded
+from flywheel.stages.label import unload_ollama
 
 JUDGE_PROMPT = """You grade an answer against a reference answer.
 
@@ -35,6 +36,21 @@ Answer to grade:
 How well does the answer to grade match the reference in correctness and
 usefulness? Reply with a single integer from 1 (wrong or useless) to 10
 (as good as the reference or better), and nothing else."""
+
+
+PAIRWISE_PROMPT = """You compare two answers to the same question.
+
+Question:
+{question}
+
+Answer 1:
+{first}
+
+Answer 2:
+{second}
+
+Which answer is more correct and more useful to the person who asked? Reply
+with 1 or 2, or 0 if they are equally good, and nothing else."""
 
 
 def answers_path(ctx: Context, ref: str, evals: EvalSet) -> Path:
@@ -127,6 +143,26 @@ def row_scores(ctx: Context, ref: str, evals: EvalSet) -> tuple[list[str], list[
     return answers, scores
 
 
+def write_report(
+    ctx: Context, path: Path, header: str, entries: list[tuple], run: str, champion: str
+) -> Path:
+    """entries: (change, heading, row, champion answer, candidate answer), written
+    from the largest loss to the largest gain."""
+    task = ctx.task
+    parts = [header, "\nRows are ordered from the largest loss to the largest gain.\n"]
+    for i, (_, heading, row, c_ans, k_ans) in enumerate(sorted(entries, key=lambda e: e[0]), 1):
+        parts.append(
+            f"\n## {i}. {task.key(row)}: {heading}\n\n"
+            f"**Question**\n\n{task.input_text(row)}\n\n"
+            f"**Reference**\n\n{task.label(row) or '(none)'}\n\n"
+            f"**Champion ({champion})**\n\n{c_ans}\n\n"
+            f"**Candidate ({run})**\n\n{k_ans}\n"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(parts))
+    return path
+
+
 def compare_refs(
     ctx: Context, run: str, champion: str, evals: EvalSet
 ) -> tuple[stats.Comparison, Path]:
@@ -134,34 +170,95 @@ def compare_refs(
     champ_answers, champ_scores = row_scores(ctx, champion, evals)
     cand_answers, cand_scores = row_scores(ctx, run, evals)
     result = stats.compare(cand_scores, champ_scores, ctx.config.gate.margin)
-    rows = sorted(
-        zip(evals.rows, champ_answers, champ_scores, cand_answers, cand_scores, strict=True),
-        key=lambda r: r[4] - r[2],
-    )
-    task, metric = ctx.task, ctx.config.eval.metric
-    parts = [
+    header = (
         f"# {run} vs {champion}\n\n"
-        f"{metric} on {len(rows)} eval rows (eval set {evals.hash}).\n\n"
+        f"{ctx.config.eval.metric} on {len(evals.rows)} eval rows (eval set {evals.hash}).\n\n"
         f"- champion {champion}: {result.champion:.4f}\n"
         f"- candidate {run}: {result.candidate:.4f}\n"
         f"- {result.summary()}\n"
         f"- margin {ctx.config.gate.margin}: the gate passes when the interval's low end "
-        f"is at or above it\n\n"
-        f"Rows are ordered from the largest loss to the largest gain.\n"
-    ]
-    for i, (row, c_ans, c_score, k_ans, k_score) in enumerate(rows, 1):
-        parts.append(
-            f"\n## {i}. {task.key(row)}: {k_score - c_score:+.3f} "
-            f"({c_score:.3f} to {k_score:.3f})\n\n"
-            f"**Question**\n\n{task.input_text(row)}\n\n"
-            f"**Reference**\n\n{task.label(row) or '(none)'}\n\n"
-            f"**Champion ({champion})**\n\n{c_ans}\n\n"
-            f"**Candidate ({run})**\n\n{k_ans}\n"
+        f"is at or above it\n"
+    )
+    entries = [
+        (k - c, f"{k - c:+.3f} ({c:.3f} to {k:.3f})", row, c_ans, k_ans)
+        for row, c_ans, c, k_ans, k in zip(
+            evals.rows, champ_answers, champ_scores, cand_answers, cand_scores, strict=True
         )
+    ]
     path = ctx.config.runs_dir / "gate" / f"{run}-vs-{champion}-{evals.hash}.md"
+    return result, write_report(ctx, path, header, entries, run, champion)
+
+
+def judge_pair(client: ChatClient, question: str, first: str, second: str) -> int:
+    """1 or 2 for the better answer, 0 for a tie or a reply that names neither."""
+    prompt = PAIRWISE_PROMPT.format(question=question, first=first, second=second)
+    reply = THINK.sub("", client.complete([{"role": "user", "content": prompt}], 16))
+    found = re.search(r"\b([012])\b", reply)
+    return int(found.group(1)) if found else 0
+
+
+def pairwise_scores(
+    ctx: Context, run: str, champion: str, evals: EvalSet, champ: list[str], cand: list[str]
+) -> list[float]:
+    """Per row, the share of the two orderings in which the judge preferred the
+    candidate (a tie counts half). Asking both orders cancels a judge's lean
+    toward the first or the second answer."""
+    judge = ctx.config.traffic_eval.judge
+    ident = sha256_text(canonical(judge.model_dump(include={"base_url", "model"})))[:8]
+    path = ctx.config.runs_dir / "gate" / f"pairwise-{run}-vs-{champion}-{evals.hash}-{ident}.jsonl"
+    done = {r["key"]: r["score"] for r in read_jsonl(path)} if path.exists() else {}
+    client = ChatClient(
+        judge.base_url,
+        judge.model,
+        ctx.config.data_policy,
+        "traffic judge",
+        judge.api_key_env,
+        judge.timeout_s,
+    )
+    scores = []
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(parts))
-    return result, path
+    with open(path, "a") as out:
+        for row, c_ans, k_ans in zip(evals.rows, champ, cand, strict=True):
+            key = ctx.task.key(row)
+            if key not in done:
+                question = ctx.task.input_text(row)
+                champion_first = judge_pair(client, question, c_ans, k_ans)
+                candidate_first = judge_pair(client, question, k_ans, c_ans)
+                wins = {0: 0.5, 1: 0.0, 2: 1.0}[champion_first] + {0: 0.5, 1: 1.0, 2: 0.0}[
+                    candidate_first
+                ]
+                done[key] = wins / 2
+                out.write(json.dumps({"key": key, "score": done[key]}) + "\n")
+                out.flush()
+            scores.append(done[key])
+    if judge.unload_ollama:
+        unload_ollama(client, judge.model)
+    return scores
+
+
+def compare_traffic(
+    ctx: Context, run: str, champion: str, evals: EvalSet
+) -> tuple[stats.Comparison, Path]:
+    """Head to head on held-out traffic. Both models answer every row before
+    the judge is asked anything, so no model server runs beside the judge."""
+    champ = generate(ctx, champion, evals)
+    cand = generate(ctx, run, evals)
+    prefs = pairwise_scores(ctx, run, champion, evals, champ, cand)
+    result = stats.compare(prefs, [1 - p for p in prefs], 0.0)
+    header = (
+        f"# {run} vs {champion} on held-out traffic\n\n"
+        f"{ctx.config.traffic_eval.judge.model} judged {len(prefs)} traffic rows head to head, "
+        f"in both orders (eval set {evals.hash}).\n\n"
+        f"- candidate preferred: {result.candidate:.1%} (ties count half)\n"
+        f"- {result.summary()}\n"
+        f"- the gate rejects a candidate whose interval is entirely below zero\n"
+    )
+    entries = [
+        (p, f"candidate preferred {p:.0%}", row, c_ans, k_ans)
+        for p, row, c_ans, k_ans in zip(prefs, evals.rows, champ, cand, strict=True)
+    ]
+    path = ctx.config.runs_dir / "gate" / f"{run}-vs-{champion}-traffic-{evals.hash}.md"
+    return result, write_report(ctx, path, header, entries, run, champion)
 
 
 @recorded("gate")
@@ -182,9 +279,22 @@ def gate(ctx: Context, run: str | None = None) -> dict:
             return {"run": run, "action": d["action"], "repeat": True}
     evals = load_eval(cfg, ctx.task)
     result, report = compare_refs(ctx, run, champion, evals)
-    passed = result.low >= cfg.gate.margin
-    action = "pending_approval" if passed else "rejected"
     note = f"{cfg.eval.metric} on {len(evals.rows)} eval rows ({evals.hash}); {result.summary()}"
+    traffic = None
+    if cfg.traffic_eval is not None:
+        held = load_traffic_eval(cfg, ctx.task, reg)
+        if len(held.rows) < cfg.traffic_eval.min_rows:
+            ctx.log(
+                f"gate: traffic eval skipped: {len(held.rows)} rows, "
+                f"needs {cfg.traffic_eval.min_rows}"
+            )
+        else:
+            traffic, traffic_report = compare_traffic(ctx, run, champion, held)
+            note += f". Traffic head to head on {len(held.rows)} rows: {traffic.summary()}"
+            ctx.log(f"gate: traffic {traffic.summary()}. Report: {traffic_report}")
+    traffic_loss = traffic is not None and traffic.high < 0
+    passed = result.low >= cfg.gate.margin and not traffic_loss
+    action = "pending_approval" if passed else "rejected"
     reg.record_decision(
         cfg.name,
         run,
@@ -212,6 +322,9 @@ def gate(ctx: Context, run: str | None = None) -> dict:
         "ties": result.ties,
         "losses": result.losses,
         "report": str(report),
+        "traffic": None
+        if traffic is None
+        else {"preferred": traffic.candidate, "interval": [traffic.low, traffic.high]},
         "action": action,
     }
 

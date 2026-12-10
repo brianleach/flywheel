@@ -3,7 +3,7 @@ from pathlib import Path
 
 from conftest import write_jsonl
 
-from flywheel.config import FileSource, TrafficEval
+from flywheel.config import FileSource, Judge, TrafficEval
 from flywheel.datasets import load_version
 from flywheel.evalset import held_out_traffic, in_traffic_fraction
 from flywheel.sources import traffic_dir
@@ -73,6 +73,12 @@ def test_collect_records_stage_times(ctx):
     assert runs[0]["status"] == "succeeded" and runs[0]["ended"] >= runs[0]["started"]
 
 
+def holdout(size):
+    return TrafficEval(
+        fraction=1.0, size=size, judge=Judge(base_url="http://127.0.0.1:9/v1", model="j")
+    )
+
+
 def served(ctx, day, questions):
     write_jsonl(
         traffic_dir(ctx.config) / f"{day}.jsonl",
@@ -97,7 +103,7 @@ def held_inputs(ctx):
 
 
 def test_traffic_eval_holds_out_new_traffic_until_full(ctx):
-    ctx.config.traffic_eval = TrafficEval(fraction=1.0, size=2)
+    ctx.config.traffic_eval = holdout(2)
     served(ctx, "2026-12-05", ["Is jade green?", "Is coal black?", "Is snow white?"])
     collect(ctx)
     held = held_inputs(ctx)
@@ -107,7 +113,7 @@ def test_traffic_eval_holds_out_new_traffic_until_full(ctx):
 
 
 def test_a_full_traffic_eval_set_is_frozen(ctx):
-    ctx.config.traffic_eval = TrafficEval(fraction=1.0, size=2)
+    ctx.config.traffic_eval = holdout(2)
     served(ctx, "2026-12-05", ["Is jade green?", "Is coal black?"])
     collect(ctx)
     first = ctx.registry.latest_dataset("smoke", "traffic-eval")["hash"]
@@ -121,7 +127,7 @@ def test_a_full_traffic_eval_set_is_frozen(ctx):
 def test_a_prompt_already_in_training_is_never_held_out(ctx):
     served(ctx, "2026-12-05", ["Is jade green?"])
     collect(ctx)  # jade reaches training before the traffic eval exists
-    ctx.config.traffic_eval = TrafficEval(fraction=1.0, size=5)
+    ctx.config.traffic_eval = holdout(5)
     served(ctx, "2026-12-06", ["Is coal black?"])
     collect(ctx)
     assert held_inputs(ctx) == {"Is coal black?"}
@@ -129,7 +135,7 @@ def test_a_prompt_already_in_training_is_never_held_out(ctx):
 
 
 def test_a_file_row_with_a_held_out_prompt_is_dropped(ctx, tmp_path):
-    ctx.config.traffic_eval = TrafficEval(fraction=1.0, size=5)
+    ctx.config.traffic_eval = holdout(5)
     served(ctx, "2026-12-05", ["Is jade green?"])
     collect(ctx)
     extra = write_jsonl(

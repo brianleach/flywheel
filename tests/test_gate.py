@@ -28,7 +28,8 @@ def answers(monkeypatch, by_ref):
         if isinstance(right, bool):
             right = [right] * len(evals.rows)
         return [
-            ctx.task.label(r) if ok else "no idea" for r, ok in zip(evals.rows, right, strict=True)
+            (ctx.task.label(r) or f"{ref} says") if ok else "no idea"
+            for r, ok in zip(evals.rows, right, strict=True)
         ]
 
     monkeypatch.setattr(gate_module, "generate", fake_generate)
@@ -146,6 +147,105 @@ def test_cli_compare_records_no_decision(two_runs, monkeypatch):
     assert result.exit_code == 0, result.stdout
     assert "interval" in result.stdout and "smoke-aaa-vs-base" in result.stdout
     assert two_runs.registry.decisions("smoke") == []
+
+
+def with_traffic(ctx, rows, min_rows=3):
+    from flywheel.config import Judge, TrafficEval
+    from flywheel.datasets import save_version
+
+    held = [
+        ctx.task.normalize({"messages": [{"role": "user", "content": f"Question {i}?"}]})
+        for i in range(rows)
+    ]
+    digest, path, _ = save_version(ctx.config.data_dir, "traffic-eval", held, {})
+    ctx.registry.add_dataset("smoke", "traffic-eval", digest, path, rows)
+    ctx.config.traffic_eval = TrafficEval(
+        fraction=0.1,
+        size=50,
+        min_rows=min_rows,
+        judge=Judge(base_url="http://127.0.0.1:9/v1", model="j"),
+    )
+    return ctx
+
+
+def prefer(monkeypatch, ref):
+    """A fake judge that picks the answer from `ref`, or reports a tie."""
+    asked = []
+
+    def fake_judge_pair(client, question, first, second):
+        asked.append((first, second))
+        for i, answer in ((1, first), (2, second)):
+            if ref and answer.startswith(ref):
+                return i
+        return 0
+
+    monkeypatch.setattr(gate_module, "judge_pair", fake_judge_pair)
+    return asked
+
+
+def test_traffic_head_to_head_reports_and_passes(two_runs, monkeypatch):
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    with_traffic(two_runs, rows=4)
+    asked = prefer(monkeypatch, "smoke-bbb")
+    result = gate(two_runs)
+    assert result["action"] == "pending_approval"
+    assert result["traffic"]["preferred"] == 1.0
+    # both orders for every row
+    assert len(asked) == 8 and asked[0] == tuple(reversed(asked[1]))
+
+
+def test_a_significant_traffic_loss_rejects_a_usenet_gain(two_runs, monkeypatch):
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    with_traffic(two_runs, rows=4)
+    prefer(monkeypatch, "no idea")  # the champion's answers
+    result = gate(two_runs)
+    assert result["traffic"]["interval"][1] < 0
+    assert result["action"] == "rejected"
+
+
+def test_a_judge_that_always_picks_one_position_scores_ties(two_runs, monkeypatch):
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    with_traffic(two_runs, rows=4)
+    monkeypatch.setattr(gate_module, "judge_pair", lambda *a: 1)
+    result = gate(two_runs)
+    assert result["traffic"]["preferred"] == 0.5
+    assert result["action"] == "pending_approval"
+
+
+def test_a_small_traffic_set_is_skipped(two_runs, monkeypatch):
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    with_traffic(two_runs, rows=2, min_rows=3)
+    asked = prefer(monkeypatch, "base")
+    result = gate(two_runs)
+    assert result["traffic"] is None and asked == []
+    assert result["action"] == "pending_approval"
+    assert any("traffic eval skipped: 2 rows, needs 3" in line for line in two_runs.lines)
+
+
+def test_traffic_judgments_are_cached_and_the_judge_unloaded(two_runs, monkeypatch):
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    with_traffic(two_runs, rows=4)
+    two_runs.config.traffic_eval.judge.unload_ollama = True
+    asked = prefer(monkeypatch, "smoke-bbb")
+    unloaded = []
+    monkeypatch.setattr(gate_module, "unload_ollama", lambda client, model: unloaded.append(model))
+    held = gate_module.load_traffic_eval(two_runs.config, two_runs.task, two_runs.registry)
+    gate_module.compare_traffic(two_runs, "smoke-bbb", BASE, held)
+    gate_module.compare_traffic(two_runs, "smoke-bbb", BASE, held)
+    assert len(asked) == 8 and unloaded == ["j", "j"]
+
+
+def test_traffic_judge_respects_local_only(make_config):
+    from flywheel.policy import PolicyViolation
+
+    with pytest.raises(PolicyViolation):
+        make_config(
+            traffic_eval={
+                "fraction": 0.1,
+                "size": 50,
+                "judge": {"base_url": "https://api.example.com/v1", "model": "j"},
+            }
+        )
 
 
 def test_judge_scores_respect_local_only(two_runs, monkeypatch):

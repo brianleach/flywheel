@@ -69,10 +69,14 @@ A decision milestone, mostly config and a small amount of code.
 **Exit:** a config with two eval sets, a gate that reports both, and a test
 that a traffic eval row cannot reach training.
 
-Built 2026-12-10: `traffic_eval: {fraction, size}` holds out new traffic
-prompts, chosen from the prompt's key, until the set is full, then freezes
-it. Collect and train both refuse held-out keys. The gate does not score the
-traffic set yet; that waits on the metric.
+Done 2026-12-10. `traffic_eval` holds out new traffic prompts, chosen from
+the prompt's key, until the set is full, then freezes it; collect and train
+both refuse held-out keys. The metric is a head to head: a local judge from a
+different model family (gemma4:26b for Insert Coin) picks the better of the
+champion's and the candidate's answers, asked in both orders. The gate
+rejects a candidate whose traffic interval is entirely below zero, and skips
+the set until it has `min_rows` rows. A hand-graded sample, now and then,
+checks that the judge agrees with a person.
 **Write-up artifact:** the definition of "better" and why.
 
 ## M3. Cycles that fit in a night

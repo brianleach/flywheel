@@ -49,6 +49,17 @@ eval:
   seed: 0
   metric: token_f1
   max_tokens: 768
+traffic_eval:
+  # A fifth of new traffic prompts are held out until 100 are, then the set
+  # freezes. The judge is a different family from the Qwen teacher and the
+  # Qwen model under training, so it has no taste for either one's style.
+  fraction: 0.2
+  size: 100
+  min_rows: 30
+  judge:
+    base_url: http://127.0.0.1:11434/v1
+    model: gemma4:26b
+    unload_ollama: true
 gate:
   margin: 0.01
 serve:

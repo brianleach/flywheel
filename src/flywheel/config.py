@@ -105,6 +105,8 @@ class Judge(Strict):
     model: str
     api_key_env: str | None = None
     timeout_s: float = 300.0
+    unload_ollama: bool = False
+    """Unload the judge from ollama when judging ends, so the GPU is free."""
 
 
 class Eval(Strict):
@@ -133,6 +135,10 @@ class TrafficEval(Strict):
     """Share of new traffic prompts held out, chosen from the prompt's key."""
     size: int = Field(gt=0)
     """The set stops growing here, so its answers stay cached between gates."""
+    judge: Judge
+    """Compares the champion's and the candidate's answers, both orders."""
+    min_rows: int = Field(30, gt=0)
+    """Below this the gate skips the set: a few rows give a falsely narrow interval."""
 
 
 class Gate(Strict):
@@ -193,6 +199,7 @@ class Config(Strict):
         urls = {
             "teacher labeler": self.labeler.teacher and self.labeler.teacher.base_url,
             "judge": self.eval.judge and self.eval.judge.base_url,
+            "traffic judge": self.traffic_eval and self.traffic_eval.judge.base_url,
             "traffic log sink": self.serve.log.sink if _is_url(self.serve.log.sink) else None,
         }
         for purpose, url in urls.items():
