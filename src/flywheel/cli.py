@@ -79,6 +79,27 @@ def promote(
 
 
 @app.command()
+def compare(
+    run_id: Annotated[str, typer.Argument(help="Run to compare")],
+    config: ConfigOpt,
+    against: Annotated[
+        str | None, typer.Option("--against", help="Ref to compare with (default: champion)")
+    ] = None,
+) -> None:
+    """Compare two refs on the eval set and write the side-by-side report.
+    Records no decision; uses cached answers where they exist."""
+    from flywheel.evalset import load_eval
+    from flywheel.stages.gate import compare_refs
+
+    ctx = _context(config)
+    champion = against or ctx.registry.champion(ctx.config.name)
+    result, report = compare_refs(ctx, run_id, champion, load_eval(ctx.config, ctx.task))
+    typer.echo(f"{run_id} {result.candidate:.4f} vs {champion} {result.champion:.4f}")
+    typer.echo(result.summary())
+    typer.echo(f"report: {report}")
+
+
+@app.command()
 def status(config: ConfigOpt) -> None:
     """Champion, recent runs and gate decisions."""
     ctx = _context(config)

@@ -1,18 +1,20 @@
 """gate: score the newest run against the champion on the fixed eval set.
 
-Scores are cached per (ref, eval set, metric), and answers per row, so a
-stopped gate resumes and the champion is not re-scored for every candidate.
-A pass only marks the run `pending_approval`; `flywheel promote <run>
---approve` makes it champion.
+Answers (and judge scores) are cached per row, so a stopped gate resumes and
+the champion is not re-answered for every candidate. The gate passes when the
+low end of the paired bootstrap interval on the per-row difference clears
+the margin, so a lucky draw on a small eval set does not pass. Every gate
+writes a side-by-side report for the approver. A pass only marks the run
+`pending_approval`; `flywheel promote <run> --approve` makes it champion.
 """
 
 import json
 import re
 from pathlib import Path
 
-from flywheel import preflight
+from flywheel import preflight, stats
 from flywheel.backends import get_backend
-from flywheel.datasets import read_jsonl
+from flywheel.datasets import canonical, read_jsonl, sha256_text
 from flywheel.evalset import EvalSet, load_eval
 from flywheel.openai_client import THINK, ChatClient
 from flywheel.refs import adapter_for
@@ -72,8 +74,11 @@ def generate(ctx: Context, ref: str, evals: EvalSet) -> list[str]:
     return [done[k] for k in keys]
 
 
-def judge_scores(ctx: Context, evals: EvalSet, answers: list[str]) -> list[float]:
+def judge_scores(ctx: Context, ref: str, evals: EvalSet, answers: list[str]) -> list[float]:
     judge = ctx.config.eval.judge
+    ident = sha256_text(canonical(judge.model_dump(exclude={"timeout_s", "api_key_env"})))[:8]
+    path = ctx.config.runs_dir / "gate" / f"{ref}-{evals.hash}-judge-{ident}.jsonl"
+    done = {r["key"]: r["score"] for r in read_jsonl(path)} if path.exists() else {}
     client = ChatClient(
         judge.base_url,
         judge.model,
@@ -83,35 +88,80 @@ def judge_scores(ctx: Context, evals: EvalSet, answers: list[str]) -> list[float
         judge.timeout_s,
     )
     scores = []
-    for row, answer in zip(evals.rows, answers, strict=True):
-        prompt = JUDGE_PROMPT.format(
-            question=ctx.task.input_text(row),
-            reference=ctx.task.label(row) or "(none)",
-            answer=answer,
-        )
-        reply = THINK.sub("", client.complete([{"role": "user", "content": prompt}], 16))
-        found = re.search(r"\b(10|[1-9])\b", reply)
-        scores.append((int(found.group(1)) - 1) / 9 if found else 0.0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as out:
+        for row, answer in zip(evals.rows, answers, strict=True):
+            key = ctx.task.key(row)
+            if key not in done:
+                done[key] = judge_one(client, ctx, row, answer)
+                out.write(json.dumps({"key": key, "score": done[key]}) + "\n")
+                out.flush()
+            scores.append(done[key])
     return scores
 
 
-def score_ref(ctx: Context, ref: str, evals: EvalSet) -> float:
+def judge_one(client: ChatClient, ctx: Context, row: dict, answer: str) -> float:
+    prompt = JUDGE_PROMPT.format(
+        question=ctx.task.input_text(row),
+        reference=ctx.task.label(row) or "(none)",
+        answer=answer,
+    )
+    reply = THINK.sub("", client.complete([{"role": "user", "content": prompt}], 16))
+    found = re.search(r"\b(10|[1-9])\b", reply)
+    return (int(found.group(1)) - 1) / 9 if found else 0.0
+
+
+def row_scores(ctx: Context, ref: str, evals: EvalSet) -> tuple[list[str], list[float]]:
     cfg = ctx.config
-    metric = cfg.eval.metric
-    cached = ctx.registry.get_score(cfg.name, ref, evals.hash, metric)
-    if cached is not None:
-        return cached
     answers = generate(ctx, ref, evals)
-    if metric == "judge":
-        scores = judge_scores(ctx, evals, answers)
+    if cfg.eval.metric == "judge":
+        scores = judge_scores(ctx, ref, evals, answers)
     else:
         scores = [
-            ctx.task.score(a, ctx.task.label(r), metric)
+            ctx.task.score(a, ctx.task.label(r), cfg.eval.metric)
             for r, a in zip(evals.rows, answers, strict=True)
         ]
-    score = sum(scores) / len(scores)
-    ctx.registry.put_score(cfg.name, ref, evals.hash, metric, score, len(scores))
-    return score
+    ctx.registry.put_score(
+        cfg.name, ref, evals.hash, cfg.eval.metric, sum(scores) / len(scores), len(scores)
+    )
+    return answers, scores
+
+
+def compare_refs(
+    ctx: Context, run: str, champion: str, evals: EvalSet
+) -> tuple[stats.Comparison, Path]:
+    """The paired comparison of `run` against `champion`, and its side-by-side report."""
+    champ_answers, champ_scores = row_scores(ctx, champion, evals)
+    cand_answers, cand_scores = row_scores(ctx, run, evals)
+    result = stats.compare(cand_scores, champ_scores, ctx.config.gate.margin)
+    rows = sorted(
+        zip(evals.rows, champ_answers, champ_scores, cand_answers, cand_scores, strict=True),
+        key=lambda r: r[4] - r[2],
+    )
+    task, metric = ctx.task, ctx.config.eval.metric
+    parts = [
+        f"# {run} vs {champion}\n\n"
+        f"{metric} on {len(rows)} eval rows (eval set {evals.hash}).\n\n"
+        f"- champion {champion}: {result.champion:.4f}\n"
+        f"- candidate {run}: {result.candidate:.4f}\n"
+        f"- {result.summary()}\n"
+        f"- margin {ctx.config.gate.margin}: the gate passes when the interval's low end "
+        f"is at or above it\n\n"
+        f"Rows are ordered from the largest loss to the largest gain.\n"
+    ]
+    for i, (row, c_ans, c_score, k_ans, k_score) in enumerate(rows, 1):
+        parts.append(
+            f"\n## {i}. {task.key(row)}: {k_score - c_score:+.3f} "
+            f"({c_score:.3f} to {k_score:.3f})\n\n"
+            f"**Question**\n\n{task.input_text(row)}\n\n"
+            f"**Reference**\n\n{task.label(row) or '(none)'}\n\n"
+            f"**Champion ({champion})**\n\n{c_ans}\n\n"
+            f"**Candidate ({run})**\n\n{k_ans}\n"
+        )
+    path = ctx.config.runs_dir / "gate" / f"{run}-vs-{champion}-{evals.hash}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(parts))
+    return result, path
 
 
 @recorded("gate")
@@ -131,24 +181,37 @@ def gate(ctx: Context, run: str | None = None) -> dict:
             ctx.log(f"gate: {run} vs {champion} already decided: {d['action']}")
             return {"run": run, "action": d["action"], "repeat": True}
     evals = load_eval(cfg, ctx.task)
-    champ_score = score_ref(ctx, champion, evals)
-    cand_score = score_ref(ctx, run, evals)
-    passed = cand_score >= champ_score + cfg.gate.margin
+    result, report = compare_refs(ctx, run, champion, evals)
+    passed = result.low >= cfg.gate.margin
     action = "pending_approval" if passed else "rejected"
-    note = f"{cfg.eval.metric} on {len(evals.rows)} eval rows ({evals.hash})"
+    note = f"{cfg.eval.metric} on {len(evals.rows)} eval rows ({evals.hash}); {result.summary()}"
     reg.record_decision(
-        cfg.name, run, champion, cand_score, champ_score, cfg.gate.margin, passed, action, note
+        cfg.name,
+        run,
+        champion,
+        result.candidate,
+        result.champion,
+        cfg.gate.margin,
+        passed,
+        action,
+        note,
     )
     ctx.log(
-        f"gate: {run} {cand_score:.4f} vs champion {champion} {champ_score:.4f} "
-        f"(margin {cfg.gate.margin}): {action}"
+        f"gate: {run} {result.candidate:.4f} vs champion {champion} {result.champion:.4f}; "
+        f"{result.summary()} (margin {cfg.gate.margin}): {action}. Report: {report}"
         + (f". Approve with: flywheel promote {run} --approve" if passed else "")
     )
     return {
         "run": run,
         "champion": champion,
-        "candidate": cand_score,
-        "champion_score": champ_score,
+        "candidate": result.candidate,
+        "champion_score": result.champion,
+        "delta": result.delta,
+        "interval": [result.low, result.high],
+        "wins": result.wins,
+        "ties": result.ties,
+        "losses": result.losses,
+        "report": str(report),
         "action": action,
     }
 

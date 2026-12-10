@@ -130,13 +130,6 @@ class Registry:
 
     # scores, gate and champions
 
-    def get_score(self, model, ref, eval_hash, metric) -> float | None:
-        rows = self.query(
-            "SELECT score FROM scores WHERE model=? AND ref=? AND eval_hash=? AND metric=?",
-            (model, ref, eval_hash, metric),
-        )
-        return rows[0]["score"] if rows else None
-
     def put_score(self, model, ref, eval_hash, metric, score, n) -> None:
         self.execute(
             "INSERT OR REPLACE INTO scores VALUES (?,?,?,?,?,?,?)",

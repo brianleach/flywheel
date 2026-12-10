@@ -8,7 +8,7 @@ traffic for the next night.
 ```
 22:00  flywheel stop     --config configs/<model>.yaml
 22:01  flywheel run      --config configs/<model>.yaml --stage all
-07:30  (human)  flywheel status / flywheel promote <run> --approve
+07:30  (human)  read runs/<model>/gate/<run>-vs-<champion>-*.md, then flywheel promote <run> --approve
 08:00  flywheel run      --config configs/<model>.yaml --stage serve --for 50400
 ```
 

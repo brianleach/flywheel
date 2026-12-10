@@ -22,7 +22,7 @@ its own `data/`, `runs/` and `artifacts/` (never committed).
 | Date | Machine | Model | Result |
 |---|---|---|---|
 | 2026-12-05 | Framework | `configs/smoke.yaml`, SmolLM2-135M | `--stage all` from clean in 18 s; gate 0.875 vs base 0.3525 |
-| 2026-12-07 | Framework | `configs/insert-coin.yaml`, Qwen3-8B LoRA r16 | First real cycle. Train: 3,040 rows, 380 steps, 159 s a step (16.8 h), peak 25.5 GiB, train loss 0.68, valid loss 0.82. Gate: token F1 0.5965 vs base 0.4336 on 40 held-out rows, approved, `insert-coin-268ecb7108` is champion. Served through the logging proxy; traffic logged; scoreboard 18.2 train hours |
+| 2026-12-07 | Framework | `configs/insert-coin.yaml`, Qwen3-8B LoRA r16 | First real cycle. Train: 3,040 rows, 380 steps, 159 s a step (16.8 h), peak 25.5 GiB, train loss 0.68, valid loss 0.82. Gate: token F1 0.5965 vs base 0.4336 on 40 held-out rows, approved, `insert-coin-268ecb7108` is champion. Served through the logging proxy; traffic logged; scoreboard 18.2 train hours. Rechecked 2026-12-10 with the paired gate: delta +0.163, 95% interval [+0.121, +0.202], 38 of 40 rows better |
 
 ## Picking up after a restart
 
@@ -47,6 +47,7 @@ Next for flywheel: the first `mlx` run on the Mac (smoke, then `uv run pytest -m
 uv sync                      # on the Mac: uv sync --extra mlx
 uv run flywheel run --config configs/smoke.yaml --stage all
 uv run flywheel status --config configs/smoke.yaml
+uv run flywheel compare <run> --config configs/smoke.yaml   # side-by-side report, no decision
 uv run flywheel promote <run> --config configs/smoke.yaml --approve
 uv run flywheel run --config configs/smoke.yaml --stage serve --for 50400
 uv run flywheel scoreboard --config configs/smoke.yaml
