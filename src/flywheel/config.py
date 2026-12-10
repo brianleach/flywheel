@@ -126,6 +126,15 @@ class Eval(Strict):
         return self
 
 
+class TrafficEval(Strict):
+    """A held-out slice of served traffic, a second eval set beside `eval`."""
+
+    fraction: float = Field(gt=0, le=1)
+    """Share of new traffic prompts held out, chosen from the prompt's key."""
+    size: int = Field(gt=0)
+    """The set stops growing here, so its answers stay cached between gates."""
+
+
 class Gate(Strict):
     margin: float = 0.01
     """Candidate must beat the champion by at least this much (absolute)."""
@@ -172,6 +181,7 @@ class Config(Strict):
     labeler: Labeler = Labeler()
     train: Train
     eval: Eval
+    traffic_eval: TrafficEval | None = None
     gate: Gate = Gate()
     serve: Serve = Serve()
     scoreboard: Scoreboard = Scoreboard()

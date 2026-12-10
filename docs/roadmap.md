@@ -68,6 +68,11 @@ A decision milestone, mostly config and a small amount of code.
 
 **Exit:** a config with two eval sets, a gate that reports both, and a test
 that a traffic eval row cannot reach training.
+
+Built 2026-12-10: `traffic_eval: {fraction, size}` holds out new traffic
+prompts, chosen from the prompt's key, until the set is full, then freezes
+it. Collect and train both refuse held-out keys. The gate does not score the
+traffic set yet; that waits on the metric.
 **Write-up artifact:** the definition of "better" and why.
 
 ## M3. Cycles that fit in a night

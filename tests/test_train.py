@@ -78,6 +78,18 @@ def test_train_refuses_eval_rows(labeled, monkeypatch):
         train(labeled)
 
 
+def test_train_refuses_held_out_traffic(labeled, monkeypatch):
+    use(monkeypatch, FakeBackend())
+    row = labeled.task.normalize({"messages": [{"role": "user", "content": "Is jade green?"}]})
+    digest, path, _ = save_version(labeled.config.data_dir, "traffic-eval", [row], {})
+    labeled.registry.add_dataset("smoke", "traffic-eval", digest, path, 1)
+    leaked = [labeled.task.with_label(row, "Yes.", "test")]
+    digest, path, _ = save_version(labeled.config.data_dir, "labeled", leaked, {})
+    labeled.registry.add_dataset("smoke", "labeled", digest, path, 1)
+    with pytest.raises(EvalLeak):
+        train(labeled)
+
+
 def test_train_refuses_beside_a_running_server(labeled, monkeypatch, tmp_path):
     use(monkeypatch, FakeBackend())
     pidfile = labeled.config.runs_dir / "serve.pid"

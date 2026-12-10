@@ -1,10 +1,12 @@
-"""The fixed held-out eval set."""
+"""The held-out eval sets: the fixed eval file, and the slice of traffic that
+collect holds out when `traffic_eval` is set. Neither enters training."""
 
 import random
 from dataclasses import dataclass
 
 from flywheel.config import Config
-from flywheel.datasets import content_hash, read_jsonl
+from flywheel.datasets import content_hash, load_version, read_jsonl
+from flywheel.registry import Registry
 from flywheel.tasks.base import Task
 
 
@@ -32,3 +34,20 @@ def load_eval(config: Config, task: Task) -> EvalSet:
         rows = sorted(rows, key=task.key)
         rows = random.Random(config.eval.seed).sample(rows, config.eval.sample)
     return EvalSet(rows=rows, hash=content_hash(rows), keys={task.key(r) for r in rows})
+
+
+def held_out_traffic(config: Config, registry: Registry) -> list[dict]:
+    latest = registry.latest_dataset(config.name, "traffic-eval")
+    return load_version(latest["path"]) if latest else []
+
+
+def held_out_keys(config: Config, task: Task, registry: Registry) -> set[str]:
+    """Every key that must stay out of training: collect drops them, train refuses them."""
+    traffic = held_out_traffic(config, registry)
+    return load_eval(config, task).keys | {task.key(r) for r in traffic}
+
+
+def in_traffic_fraction(key: str, fraction: float) -> bool:
+    """Membership from the key alone, so a prompt is held out the first time it
+    is seen or never: a row the champion trained on cannot become eval."""
+    return int(key[:8], 16) / 16**8 < fraction

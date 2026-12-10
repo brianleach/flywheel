@@ -12,7 +12,7 @@ import shutil
 from flywheel import preflight
 from flywheel.backends import get_backend
 from flywheel.datasets import canonical, load_version, sha256_text, write_jsonl
-from flywheel.evalset import load_eval
+from flywheel.evalset import held_out_keys
 from flywheel.stages import Context, recorded
 
 
@@ -47,7 +47,7 @@ def train(ctx: Context) -> dict:
     if labeled is None:
         raise RuntimeError("nothing labeled yet; run the label stage first")
     rows = load_version(labeled["path"])
-    leaked = load_eval(cfg, task).keys & {task.key(r) for r in rows}
+    leaked = held_out_keys(cfg, task, reg) & {task.key(r) for r in rows}
     if leaked:
         raise EvalLeak(f"{len(leaked)} eval rows are in the training data; refusing to train")
 
