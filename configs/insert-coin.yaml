@@ -41,10 +41,11 @@ train:
     save_steps: 5
     valid_fraction: 0.02
 eval:
-  # The build's val split never entered ft-v3-full's training; a fixed sample
-  # of it keeps the gate to about an hour per model.
+  # The build's val split never entered ft-v3-full's training. 100 rows put
+  # the paired interval near +/-0.026, so a real gain of about 0.036 passes
+  # the 0.01 margin; a candidate takes about 2.2 hours to answer them.
   path: ~/code/insert-coin/training/data/usenet-v3/full-2026-10-17/val.jsonl
-  sample: 40
+  sample: 100
   seed: 0
   metric: token_f1
   max_tokens: 768
