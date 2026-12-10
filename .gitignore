@@ -2,6 +2,7 @@
 data/
 artifacts/
 runs/
+data-in/
 .env
 .env.*
 *.safetensors

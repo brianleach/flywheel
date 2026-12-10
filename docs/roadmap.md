@@ -161,6 +161,12 @@ score, cost).
 
 **Exit:** a fresh clone on a machine that has never run flywheel reaches a
 gate result by following the README alone.
+
+Built 2026-12-10: `flywheel init`, `flywheel doctor`, `FLYWHEEL_BACKEND` and
+`FLYWHEEL_PYTHON` so one committed config runs on every machine (smoke.yaml
+no longer names a personal venv), a README quickstart, CONTRIBUTING, and CI
+on macOS. Still open: the license, a public example dataset larger than
+smoke, and the fresh-clone test.
 **Write-up artifact:** the quickstart.
 
 ## Open decisions

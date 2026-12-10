@@ -146,6 +146,35 @@ def scoreboard(config: ConfigOpt) -> None:
 
 
 @app.command()
+def doctor(config: ConfigOpt) -> None:
+    """Check what this config needs from this machine."""
+    from flywheel.doctor import checks
+
+    results = checks(load_config(config))
+    for ok, message in results:
+        typer.echo(f"{'ok ' if ok else 'FIX'}  {message}")
+    if not all(ok for ok, _ in results):
+        raise typer.Exit(1)
+
+
+@app.command()
+def init(
+    name: Annotated[str, typer.Argument(help="Model name: lowercase letters, digits, - and _")],
+    backend: Annotated[str, typer.Option(help="torch, cuda or mlx")] = "torch",
+    base_model: Annotated[str, typer.Option(help="Hugging Face model id")] = ("Qwen/Qwen3-0.6B"),
+) -> None:
+    """Write a commented starter config to configs/<name>.yaml."""
+    from flywheel.starter import write_starter
+
+    try:
+        path = write_starter(Path("configs"), name, backend, base_model)
+    except FileExistsError as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from e
+    typer.echo(f"wrote {path}; put rows in data-in/{name}/, then: flywheel doctor -c {path}")
+
+
+@app.command()
 def version() -> None:
     """Print the flywheel version."""
     from flywheel import __version__

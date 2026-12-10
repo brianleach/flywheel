@@ -1,5 +1,6 @@
 """The per-model config, loaded from configs/<model>.yaml."""
 
+import os
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -245,8 +246,16 @@ def _is_url(value: str | None) -> bool:
     return bool(value) and "://" in value
 
 
+MACHINE_ENV = {"backend": "FLYWHEEL_BACKEND", "python": "FLYWHEEL_PYTHON"}
+"""The two settings that differ per machine, overridable from the environment
+so one committed config runs everywhere."""
+
+
 def load_config(path: Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text())
+    for key, var in MACHINE_ENV.items():
+        if os.environ.get(var):
+            raw.setdefault("train", {})[key] = os.environ[var]
     base = Path(path).resolve().parent.parent
     config = Config.model_validate(raw)
     root = config.root if config.root.is_absolute() else (base / config.root).resolve()

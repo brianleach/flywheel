@@ -16,8 +16,9 @@ labeler:
   spot_check:
     sample: 5
 train:
+  # Per machine, without editing this file: FLYWHEEL_BACKEND=mlx on a Mac,
+  # FLYWHEEL_PYTHON=~/venvs/<torch venv>/bin/python where torch lives apart.
   backend: torch
-  python: ~/venvs/lora-rocm72/bin/python
   env:
     PYTORCH_ALLOC_CONF: expandable_segments:True
   hyperparameters:

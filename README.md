@@ -5,6 +5,38 @@ the same way on every machine: collect, label, train, gate, serve, with
 served traffic feeding back into collect. One config per model. Each box
 trains at night and serves by day.
 
+## Quickstart
+
+On any machine with a GPU backend (an NVIDIA or ROCm GPU with torch, or
+Apple silicon with mlx):
+
+```bash
+git clone <this repo> && cd flywheel
+uv sync --extra torch            # Apple silicon: uv sync --extra mlx
+# Where torch lives in its own venv (ROCm, CUDA builds), point at it:
+export FLYWHEEL_PYTHON=~/venvs/torch/bin/python
+# On a Mac: export FLYWHEEL_BACKEND=mlx
+uv run flywheel doctor -c configs/smoke.yaml
+uv run flywheel run -c configs/smoke.yaml --stage all
+uv run flywheel compare <run> -c configs/smoke.yaml
+```
+
+The smoke config fine-tunes a 135M model on a few rows in under a minute and
+gates it against the base. For your own model: `flywheel init <name>`
+writes a commented starter config.
+
+## How a cycle is judged
+
+- **Usenet-style eval:** a fixed held-out file, scored per row; the gate
+  passes when the low end of a paired 95% bootstrap interval on the
+  difference clears the margin.
+- **Traffic eval:** a held-out slice of served traffic, judged head to head
+  in both orders by a local model of a different family; a significant loss
+  rejects the candidate.
+- **A human approves** after reading the side-by-side report.
+
+See `docs/roadmap.md` for where the project is going.
+
 ## Machines
 
 | Machine | `train.backend` | Status |

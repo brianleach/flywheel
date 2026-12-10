@@ -12,7 +12,21 @@ def test_smoke_config_loads_and_resolves_paths(make_config, tmp_path):
     assert isinstance(cfg.sources[0], FileSource)
     assert cfg.sources[0].path.is_absolute()
     assert cfg.db_path == tmp_path / "runs" / "flywheel.db"
-    assert cfg.train.python is not None and "~" not in str(cfg.train.python)
+    assert cfg.train.python is None
+
+
+def test_machine_settings_come_from_the_environment(make_config, monkeypatch):
+    monkeypatch.setenv("FLYWHEEL_BACKEND", "mlx")
+    monkeypatch.setenv("FLYWHEEL_PYTHON", "~/venvs/x/bin/python")
+    cfg = make_config()
+    assert cfg.train.backend == "mlx"
+    assert cfg.train.python.is_absolute() and "~" not in str(cfg.train.python)
+
+
+def test_an_unknown_backend_from_the_environment_is_rejected(make_config, monkeypatch):
+    monkeypatch.setenv("FLYWHEEL_BACKEND", "tpu")
+    with pytest.raises(ValidationError):
+        make_config()
 
 
 def test_unknown_keys_are_rejected(make_config):
