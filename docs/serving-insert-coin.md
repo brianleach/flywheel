@@ -95,6 +95,45 @@ them) logged as feedback. Uptime now matters, so the choice is:
   Re-price for Qwen3-8B before choosing.
 - **The DGX Spark** once it arrives, with vLLM for throughput.
 
+## Fireworks (checked 2026-12-10)
+
+From docs.fireworks.ai and fireworks.ai/pricing on 2026-12-10.
+
+**The current model (a Qwen3-8B LoRA) is not cheap there.** LoRA adapters
+are served per token ("Specialized Model Inference") only on three base
+models: GLM 5.3 Flash, Kimi K3 and Muse Glimmer 30B. A Qwen3-8B adapter
+needs an On Demand deployment: $8 an H100-hour billed by the second, no
+charge for start-up, scaling to zero after an idle window (1 hour by
+default, 5 minutes at least). Kept warm 10 hours a day that is about $2,400
+a month; scaled to zero, every cold chat waits for the model to load.
+
+**Per-token serving needs a different base model:**
+
+| Base | Size | Per 1M tokens (in / out) | One Insert Coin turn (8k in, 2k out) | Train it here? |
+|---|---|---|---|---|
+| GLM 5.3 Flash | 320B MoE, 18B active, MIT | $0.15 / $0.50 | about $0.002 | No: the weights do not fit in 128 GB |
+| Muse Glimmer 30B | 29.7B dense, Apache 2.0, built for tool calling | $0.35 / $1.50 | about $0.006 | Yes, slowly: about 60 GB of bf16 weights; expect several times the 159 s a step of Qwen3-8B |
+| Kimi K3 | large | $3.00 / $15.00 | about $0.05 | No |
+
+Limits: adapters are imported as a PEFT folder (adapter_config.json plus
+adapter_model.safetensors, rank 4 to 64), which is what flywheel's torch
+backend writes; loading takes under 5 minutes; 3 adapters per base model
+at a time, enough for a champion and a candidate.
+
+**The shape that fits flywheel: train at home, serve on Fireworks.**
+flywheel trains a Muse Glimmer 30B LoRA at night on the box, the gate and
+the human approve it, and promote uploads the adapter and loads it on
+Fireworks serverless. The site calls Fireworks' OpenAI-compatible endpoint
+per token, with no box exposed to the internet and no tunnel. Traffic logs
+have to come back from the site for collect, so Insert Coin runs as
+`allow-remote`. Muse Glimmer's tool calling could also close the tools gap,
+since the site's five tools could be part of the training data.
+
+What it would take: a Muse Glimmer config and a first local cycle to
+measure step time and memory (the Spark helps here), a promote hook that
+runs `firectl model create` and `firectl model load-lora --serverless`,
+and the step 1 comparison against Claude run on the Fireworks endpoint.
+
 ## Decisions for the owner
 
 1. Start step 1 (export the champion to GGUF and run the Claude
