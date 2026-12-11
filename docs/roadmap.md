@@ -172,7 +172,7 @@ Fresh-clone test, 2026-12-11: a clean clone from GitHub followed the README
 quickstart (uv sync, doctor, `--stage all`, compare) to a gate result in
 under a minute on the Framework. Caveat: the same box, so the ROCm torch
 venv and the model cache already existed; the first run on another machine
-is the real test. Still open: the license.
+is the real test. Licensed MIT.
 **Write-up artifact:** the quickstart.
 
 ## Found along the way (2026-12-10)
@@ -190,8 +190,7 @@ is the real test. Still open: the license.
 
 ## Open decisions
 
-- **License and visibility.** The repo is private and unlicensed. Apache-2.0
-  and MIT are the usual choices for a tool like this.
+- **Visibility.** The repo is licensed MIT and still private.
 - **Feedback capture.** A thumbs or correction endpoint on the proxy would
   give traffic a human signal, which is better than a teacher label. It adds
   surface to the proxy; it is an architecture change and needs a yes first.

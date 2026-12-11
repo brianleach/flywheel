@@ -143,3 +143,7 @@ set `train.backend: mlx` and drop `train.python`.
 
 See `CLAUDE.md` for conventions, `docs/scheduling.md` for the night-train,
 day-serve schedule and `docs/backends.md` for each machine's setup.
+
+## License
+
+MIT. See `LICENSE`.
