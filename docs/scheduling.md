@@ -76,6 +76,54 @@ The day unit is the same with `--stage serve --for 50400` and
 `OnCalendar=*-*-* 08:00`. Enable with
 `systemctl --user enable --now flywheel-night.timer flywheel-day.timer`.
 
+### Serving as a service, paused for the night
+
+When the served model is a live target (Insert Coin's shadow mode reaches
+it through a tunnel), serve as a long-running unit that starts at boot,
+and have the night job stop it before training and start it after. This
+replaces the day timer. With lingering on (`loginctl enable-linger`),
+user units start at boot without a login.
+
+`flywheel-serve.service`:
+
+```ini
+[Unit]
+Description=flywheel serve
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/code/flywheel
+EnvironmentFile=%h/.config/flywheel/serve.env
+ExecStart=%h/code/flywheel/.venv/bin/flywheel run -c configs/insert-coin.yaml --stage serve
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target
+```
+
+`serve.env` (mode 600) holds the variable `serve.api_key_env` names. A
+clean stop exits 0 and stays stopped; a crash, or ollama not up yet at
+boot, retries after a minute.
+
+`flywheel-night.service`:
+
+```ini
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+WorkingDirectory=%h/code/flywheel
+ExecStartPre=/usr/bin/systemctl --user stop flywheel-serve.service
+ExecStart=%h/code/flywheel/.venv/bin/flywheel run -c configs/insert-coin.yaml --stage all
+ExecStopPost=/usr/bin/systemctl --user start flywheel-serve.service
+```
+
+`ExecStopPost` runs whether the night succeeded or failed, so serving
+always comes back. Use the timer above with `Persistent=false`: a missed
+night should not start training in the daytime. After
+`flywheel promote <run> --approve`, run
+`systemctl --user restart flywheel-serve` to serve the new champion.
+
 ## launchd (macOS)
 
 `~/Library/LaunchAgents/com.flywheel.night.plist`:
