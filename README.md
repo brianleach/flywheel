@@ -105,21 +105,21 @@ its own `data/`, `runs/` and `artifacts/` (never committed).
 | Date | Machine | Model | Result |
 |---|---|---|---|
 | 2026-12-05 | Framework | `configs/smoke.yaml`, SmolLM2-135M | `--stage all` from clean in 18 s; gate 0.875 vs base 0.3525 |
-| 2026-12-07 | Framework | `configs/insert-coin.yaml`, Qwen3-8B LoRA r16 | First real cycle. Train: 3,040 rows, 380 steps, 159 s a step (16.8 h), peak 25.5 GiB, train loss 0.68, valid loss 0.82. Gate: token F1 0.5965 vs base 0.4336 on 40 held-out rows, approved, `insert-coin-268ecb7108` is champion. Served through the logging proxy; traffic logged; scoreboard 18.2 train hours. Rechecked 2026-12-10 with the paired gate: delta +0.163, 95% interval [+0.121, +0.202], 38 of 40 rows better |
+| 2026-12-07 | Framework | `configs/insert-coin.yaml`, Qwen3-8B LoRA r16 | First real cycle. Train: 3,040 rows, 380 steps, 159 s a step (16.8 h), peak 25.5 GiB, train loss 0.68, valid loss 0.82. Gate: token F1 0.5965 vs base 0.4336 on 40 held-out rows, approved, `insert-coin-268ecb7108` is champion. Served through the logging proxy; traffic logged; scoreboard 18.2 train hours. Rechecked 2026-12-10 with the paired gate: delta +0.163, 95% interval [+0.121, +0.202], 38 of 40 rows better. On 100 rows, 2026-12-11: 0.5967 vs 0.4372, delta +0.159, 95% interval [+0.135, +0.183], 91 better, 9 worse |
 
 ## Picking up after a restart
 
 State lives on disk (`runs/flywheel.db`, `runs/<model>/`, `artifacts/<model>/`), so a reboot loses nothing. On the Framework:
 
-1. `powerprofilesctl get` says `balanced`; no ollama model loaded (`curl -s 127.0.0.1:11434/api/ps`).
+1. `powerprofilesctl get` says `balanced`. During training no ollama model is loaded (`curl -s 127.0.0.1:11434/api/ps`); the night job stops serving first.
 2. `uv run flywheel status -c configs/insert-coin.yaml` shows the champion and any pending gate.
 3. A train stage that was interrupted resumes from its last checkpoint when the same command runs again.
 
 Next for Insert Coin:
 
-- Serve by day: `uv run flywheel run -c configs/insert-coin.yaml --stage serve --for 50400` (127.0.0.1:8200). Traffic goes to `runs/insert-coin/traffic/`.
+- Serving runs as the `flywheel-serve` user service (127.0.0.1:8200, started at boot). Traffic goes to `runs/insert-coin/traffic/`.
 - The next cycle: `uv run flywheel run -c configs/insert-coin.yaml --stage all`. It collects new traffic, labels it, trains only if the dataset changed, gates against the champion and waits for approval.
-- The night and day schedule is not installed yet; `docs/scheduling.md` has the systemd timers.
+- The `flywheel-night` timer runs the cycle at 22:00, pausing serving while it trains; `docs/scheduling.md` has the units.
 - The model is trained on arcade and pinball repair threads; check it by hand with a repair question, not a general one.
 
 Next for flywheel: the first `mlx` run on the Mac (smoke, then `uv run pytest -m slow`), then the Spark checklist in `docs/backends.md`.
