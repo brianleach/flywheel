@@ -165,8 +165,14 @@ gate result by following the README alone.
 Built 2026-12-10: `flywheel init`, `flywheel doctor`, `FLYWHEEL_BACKEND` and
 `FLYWHEEL_PYTHON` so one committed config runs on every machine (smoke.yaml
 no longer names a personal venv), a README quickstart, CONTRIBUTING, and CI
-on macOS. Still open: the license, a public example dataset larger than
-smoke, and the fresh-clone test.
+on macOS. The public example (docs/example.md, Dolly) is the dataset
+larger than smoke.
+
+Fresh-clone test, 2026-12-11: a clean clone from GitHub followed the README
+quickstart (uv sync, doctor, `--stage all`, compare) to a gate result in
+under a minute on the Framework. Caveat: the same box, so the ROCm torch
+venv and the model cache already existed; the first run on another machine
+is the real test. Still open: the license.
 **Write-up artifact:** the quickstart.
 
 ## Found along the way (2026-12-10)
