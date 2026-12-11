@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flywheel</title>
+<meta name="description" content="flywheel retrains a small model each night on the questions people asked it that day, on your own machine, and serves the approved model by day. Gated, human-approved, local-only.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e0d24);--ink:light-dark(#16152e,#ecebf7);--muted:light-dark(#5b5a73,#a4a3bd);--line:light-dark(#dcdbe8,#2c2a4a);--card:light-dark(#f4f3fa,#17163a);
+--night:#1c1a4a;--night2:#2a2766;--day:#ffe9a8;--acc:#ff5a3c;--good:light-dark(#137a4b,#5fd39a);--bad:light-dark(#b33a2a,#ff8a78);
+--d:"Space Grotesk",system-ui,sans-serif;--b:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;--m:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--b);overflow-x:clip}
+.w{max-width:1140px;margin:0 auto;padding:0 20px}
+a{color:inherit;text-decoration-color:var(--acc);text-decoration-thickness:2px;text-underline-offset:3px}
+a:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+h2{font:700 clamp(1.7rem,3.6vw,2.3rem)/1.08 var(--d);margin:0 0 14px;text-wrap:balance}
+h3{font:700 1.05rem/1.3 var(--d);margin:0 0 6px}
+p{margin:0 0 14px;max-width:68ch}
+code,pre{font-family:var(--m)}
+p code,li code,td code{font-size:.86em;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin:0;overflow-x:auto;font-size:.85rem;line-height:1.65}
+section{padding:64px 0;border-top:1px solid var(--line)}
+.muted{color:var(--muted)}.small{font-size:.9rem}
+/* hero */
+.hero{background:var(--night);color:#f2f1ff}
+.hero .w{display:grid;grid-template-columns:minmax(0,1fr);gap:28px;padding-top:40px;padding-bottom:48px;align-items:center}
+@media(min-width:900px){.hero .w{grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:48px}}
+.mark{font:700 1.05rem/1 var(--m);margin:0 0 22px;display:flex;gap:10px;align-items:center}
+.mark::before{content:"";width:16px;height:16px;border-radius:50%;background:conic-gradient(var(--acc) 0 42%,var(--day) 42% 100%)}
+.thesis{font:700 clamp(2.2rem,5.4vw,3.4rem)/1.05 var(--d);margin:0 0 20px;max-width:14em;text-wrap:balance}
+.lede{font-size:1.08rem;color:#d6d4f2;max-width:36em}
+.links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:14px 0 0;font-weight:600}.links a{color:#fff}
+.status{font:400 .8rem/1.5 var(--m);color:#a9a6d6;margin:18px 0 0}
+.dial{width:100%;height:auto;display:block}
+.dial text{font-family:var(--b)}.dial{overflow:visible}
+.cap{font-size:.84rem;color:#b9b6e2;margin:8px 0 0;text-align:center}
+/* steps */
+.steps{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0}
+.steps li{padding:16px 18px 18px 0;border-top:3px solid var(--line)}
+.steps li.n{border-top-color:var(--night2)}.steps li.d{border-top-color:#e8b923}
+.steps b{display:block;font:700 1.15rem/1.2 var(--d);margin-bottom:4px}
+.steps span{color:var(--muted);font-size:.94rem}
+.tag{font:600 .74rem/1 var(--m);color:var(--muted);display:block;margin-bottom:8px}
+/* result */
+.res{display:grid;grid-template-columns:minmax(0,1fr);gap:32px;margin-top:18px}
+@media(min-width:860px){.res{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+.big{display:flex;flex-wrap:wrap;gap:12px 36px;margin:4px 0 22px}
+.big div{font:700 clamp(2rem,4.6vw,2.8rem)/1 var(--d)}
+.big small{display:block;font:400 .85rem/1.4 var(--b);color:var(--muted);margin-top:6px}
+.big .up{color:var(--good)}
+.bar{display:grid;grid-template-columns:6.5em minmax(0,1fr) 3.6em;gap:10px;align-items:center;margin:8px 0;font-size:.92rem}
+.bar i{display:block;height:22px;border-radius:3px;background:var(--line)}
+.bar i.c{background:var(--acc)}
+.bar span:last-child{font:600 .9rem var(--m);text-align:right}
+.wtl{display:flex;height:30px;border-radius:4px;overflow:hidden;margin:18px 0 6px;font:600 .8rem/30px var(--m);color:#fff}
+.wtl div{padding:0 10px;white-space:nowrap}
+.judge{list-style:none;margin:0;padding:0}
+.judge li{padding:14px 0;border-top:1px solid var(--line)}
+.judge li:first-child{border-top:0;padding-top:0}
+/* shadow flow */
+.flow{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:22px 0 18px;counter-reset:f}
+@media(min-width:860px){.flow{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.flow div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;position:relative}
+.flow div b{display:block;font:700 1rem/1.25 var(--d);margin-bottom:4px}
+.flow div span{font-size:.88rem;color:var(--muted);line-height:1.45;display:block}
+.flow div.box{background:var(--night);border-color:var(--night);color:#f2f1ff}.flow div.box span{color:#c9c6ef}
+.flow em{font:600 .72rem/1 var(--m);font-style:normal;color:var(--acc);display:block;margin-bottom:8px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 40px}
+.rules{margin:0;padding:0;list-style:none}
+.rules li{padding:12px 0 12px 22px;border-top:1px solid var(--line);position:relative}
+.rules li::before{content:"";position:absolute;left:0;top:20px;width:10px;height:10px;border-radius:50%;background:var(--acc)}
+/* table */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.93rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 14px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 .8rem/1.3 var(--b);color:var(--muted)}
+.copyrow{display:flex;justify-content:flex-end;margin:0 0 6px}
+button{font:600 .85rem var(--b);background:var(--ink);color:var(--bg);border:0;border-radius:6px;min-height:40px;padding:0 16px;cursor:pointer}
+.not li{margin:0 0 10px}
+footer{padding:40px 0 64px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+<header class="hero">
+<div class="w">
+  <div>
+    <h1 class="mark">flywheel</h1>
+    <p class="thesis">A model that gets better from its own use, retrained each night on the box that serves it.</p>
+    <p class="lede">By day the box serves the current best model and logs every question. By night it labels the new questions with a bigger local model, trains a candidate from the champion, and tests it on questions neither has seen. In the morning a person reads a side-by-side report and approves the swap, or nothing changes. The data never leaves the machine.</p>
+    <p class="status">MIT licensed. Python 3.12. Public since Dec 11, 2026. This page describes main as of that day.</p>
+    <p class="links"><a href="https://github.com/brianleach/flywheel">GitHub</a> <a href="https://github.com/brianleach/flywheel/blob/main/docs/roadmap.md">Roadmap</a> <a href="https://github.com/brianleach/flywheel/blob/main/docs/serving-insert-coin.md">Serving a live site</a> <a href="https://github.com/brianleach/flywheel/blob/main/docs/scheduling.md">Scheduling</a></p>
+  </div>
+  <figure style="margin:0">
+    <svg class="dial" viewBox="0 0 400 400" role="img" aria-label="A 24-hour dial. 22:00 to 23:00 collect and label, 23:00 to 05:00 train, 05:00 to 07:30 gate, approval at 08:00, then serve and log traffic until 22:00.">
+<defs><path id="lp0" d="M61.16 93.47A175 175 0 0 1 222.84 26.50"/><path id="lp1" d="M93.47 61.16A175 175 0 0 1 373.50 222.84"/><path id="lp2" d="M338.84 93.47A175 175 0 0 1 323.74 323.74"/><path id="lp3" d="M110.00 44.12A180 180 0 1 0 355.88 290.00"/></defs>
+<circle cx="200" cy="200" r="150" fill="none" stroke="#ffffff" stroke-opacity=".06" stroke-width="36"/>
+<path d="M129.12 67.80A150 150 0 0 1 156.65 56.40" fill="none" stroke="#4b46b0" stroke-width="36"/>
+<path d="M165.75 53.96A150 150 0 0 1 343.60 156.65" fill="none" stroke="#3a368a" stroke-width="36"/>
+<path d="M346.04 165.75A150 150 0 0 1 340.32 253.02" fill="none" stroke="#4b46b0" stroke-width="36"/>
+<path d="M327.48 279.04A150 150 0 1 1 120.96 72.52" fill="none" stroke="#ffe9a8" stroke-width="36"/>
+<line x1="200.00" y1="72.00" x2="200.00" y2="82.00" stroke="#8f8cc7" stroke-opacity="0.9" stroke-width="2"/><line x1="233.13" y1="76.36" x2="231.83" y2="81.19" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="264.00" y1="89.15" x2="261.50" y2="93.48" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="290.51" y1="109.49" x2="286.97" y2="113.03" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="310.85" y1="136.00" x2="306.52" y2="138.50" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="323.64" y1="166.87" x2="318.81" y2="168.17" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="328.00" y1="200.00" x2="318.00" y2="200.00" stroke="#8f8cc7" stroke-opacity="0.9" stroke-width="2"/><line x1="323.64" y1="233.13" x2="318.81" y2="231.83" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="310.85" y1="264.00" x2="306.52" y2="261.50" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="290.51" y1="290.51" x2="286.97" y2="286.97" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="264.00" y1="310.85" x2="261.50" y2="306.52" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="233.13" y1="323.64" x2="231.83" y2="318.81" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="200.00" y1="328.00" x2="200.00" y2="318.00" stroke="#8f8cc7" stroke-opacity="0.9" stroke-width="2"/><line x1="166.87" y1="323.64" x2="168.17" y2="318.81" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="136.00" y1="310.85" x2="138.50" y2="306.52" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="109.49" y1="290.51" x2="113.03" y2="286.97" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="89.15" y1="264.00" x2="93.48" y2="261.50" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="76.36" y1="233.13" x2="81.19" y2="231.83" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="72.00" y1="200.00" x2="82.00" y2="200.00" stroke="#8f8cc7" stroke-opacity="0.9" stroke-width="2"/><line x1="76.36" y1="166.87" x2="81.19" y2="168.17" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="89.15" y1="136.00" x2="93.48" y2="138.50" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="109.49" y1="109.49" x2="113.03" y2="113.03" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="136.00" y1="89.15" x2="138.50" y2="93.48" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/><line x1="166.87" y1="76.36" x2="168.17" y2="81.19" stroke="#8f8cc7" stroke-opacity="0.45" stroke-width="1.2"/>
+<g font-size="11" font-weight="600" fill="#9d9ad0" text-anchor="middle" dominant-baseline="central"><text x="200.00" y="104.00">00:00</text><text x="296.00" y="200.00">06:00</text><text x="200.00" y="296.00">12:00</text><text x="104.00" y="200.00">18:00</text></g>
+<g font-size="12.5" font-weight="600" text-anchor="middle"><text fill="#d9d7ff"><textPath href="#lp0" startOffset="50%">collect, label</textPath></text><text fill="#d9d7ff"><textPath href="#lp1" startOffset="50%">train, up to 6 h</textPath></text><text fill="#d9d7ff"><textPath href="#lp2" startOffset="50%">gate</textPath></text><text fill="#ffe9a8" dominant-baseline="hanging"><textPath href="#lp3" startOffset="50%">serve the champion, log every question</textPath></text></g>
+<circle cx="334.53" cy="266.34" r="9" fill="#ff5a3c" stroke="#1c1a4a" stroke-width="3"/><text x="370.41" y="284.03" font-size="12.5" font-weight="700" fill="#ff8a6e" dominant-baseline="central">approve</text>
+<g text-anchor="middle"><text x="200" y="168" font-size="12" font-weight="600" fill="#9d9ad0">22:00 to 08:00</text><text x="200" y="190" font-size="18" font-weight="700" fill="#fff">train a candidate</text><line x1="160" y1="205" x2="240" y2="205" stroke="#3a368a" stroke-width="1.5"/><text x="200" y="228" font-size="18" font-weight="700" fill="#ffe9a8">serve the champion</text><text x="200" y="248" font-size="12" font-weight="600" fill="#9d9ad0">08:00 to 22:00</text></g>
+</svg>
+    <figcaption class="cap">One cycle, with typical times. Training runs at night on the same box that serves by day.</figcaption>
+  </figure>
+</div>
+</header>
+
+<main>
+<section><div class="w">
+  <h2>One loop, one config per model</h2>
+  <p>Every model is one YAML file. Each stage reads its inputs from a SQLite registry, skips work whose output already exists, and records what it did, so an interrupted night picks up where it stopped.</p>
+  <ol class="steps">
+    <li class="n"><span class="tag">night</span><b>Collect</b><span>Pull the day's logged questions, drop anything in a held-out eval set, and merge with the base dataset.</span></li>
+    <li class="n"><span class="tag">night</span><b>Label</b><span>A larger local model (a teacher) writes reference answers for the new questions.</span></li>
+    <li class="n"><span class="tag">night</span><b>Train</b><span>LoRA from the champion's adapter on the new rows plus a replay sample of old ones, capped by <code>train.max_hours</code>.</span></li>
+    <li class="n"><span class="tag">night</span><b>Gate</b><span>Candidate against champion on held-out questions, with an interval, then a report for the morning.</span></li>
+    <li class="d"><span class="tag">day</span><b>Serve</b><span>The champion behind a logging proxy on 127.0.0.1. Its traffic is tomorrow night's input.</span></li>
+  </ol>
+</div></section>
+
+<section><div class="w">
+  <h2>The first cycle beat the base model clearly</h2>
+  <p>The test case is Insert Coin, a pinball and arcade repair assistant. Qwen3-8B with a rank-16 LoRA, trained on 3,040 repair threads, scored against human answers on 100 held-out threads.</p>
+  <div class="res">
+    <div>
+      <div class="big">
+        <div class="up">+0.159<small>token F1 gain over the base</small></div>
+        <div>[+0.135, +0.183]<small>paired 95% bootstrap interval</small></div>
+      </div>
+      <div class="bar"><span>Base</span><i style="width:43.7%"></i><span>0.437</span></div>
+      <div class="bar"><span>Fine-tuned</span><i class="c" style="width:59.7%"></i><span>0.597</span></div>
+      <div class="wtl" role="img" aria-label="91 rows better, 0 tied, 9 worse">
+        <div style="width:91%;background:var(--good)">91 better</div><div style="width:9%;background:var(--bad);padding:0 4px;text-align:center">9</div>
+      </div>
+      <p class="small muted">Per row, out of 100. No ties. The 9 worse rows are listed in the side-by-side report.</p>
+    </div>
+    <div>
+      <h3>How a candidate is judged</h3>
+      <ul class="judge">
+        <li><b>A fixed held-out file.</b> Scored per row. The gate passes only when the low end of a paired 95% interval on the difference clears the margin, so a point or two of noise cannot promote a model.</li>
+        <li><b>A held-out slice of real traffic.</b> Judged head to head, in both orders, by a local model from a different family. A significant loss rejects the candidate, so traffic gains cannot quietly cost accuracy.</li>
+        <li><b>A person.</b> <code>flywheel promote &lt;run&gt; --approve</code> after reading the report. Every gate result and approval is recorded, and <code>flywheel rollback</code> puts the previous champion back.</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section><div class="w">
+  <h2>A live site feeds it without waiting on it</h2>
+  <p>Insert Coin's site keeps answering with its current hosted model. After each response it copies the turn to the box, which answers on its own time and logs that answer for training and comparison. Users never wait on the box, and nothing it says is shown to them.</p>
+  <div class="flow">
+    <div><em>1</em><b>User asks</b><span>The site answers with its current model, as before.</span></div>
+    <div><em>2</em><b>Copy after reply</b><span>After the response is sent, a copy goes out with a bearer key and <code>X-Flywheel-Shadow: 1</code>.</span></div>
+    <div><em>3</em><b>Tunnel</b><span>A Cloudflare tunnel reaches the box. The server itself binds to 127.0.0.1 only.</span></div>
+    <div class="box"><em>4</em><b>202 at once</b><span>The proxy accepts the request into a bounded queue and returns 202 Accepted right away. When the queue is full it returns 429.</span></div>
+    <div class="box"><em>5</em><b>Answer and log</b><span>The champion, quantized to GGUF and served by ollama, answers. The answer is logged as shadow traffic.</span></div>
+  </div>
+  <p class="small muted">Three settings do this: <code>serve.engine: ollama</code>, <code>serve.api_key_env</code> and the shadow header. Serving runs as a boot service that the night job pauses for training and restarts after.</p>
+</div></section>
+
+<section><div class="w">
+  <div class="cols">
+    <div>
+      <h2>Fits in a night</h2>
+      <p>The first cycle trained from the base on everything: 380 steps at 159 s a step, 16.8 hours. Too long for a 10-hour night.</p>
+      <p>Now each cycle starts from the champion's adapter, trains on rows it has not seen plus a seeded replay sample, and <code>train.max_hours</code> sets the step count from measured step time. At 6 hours that is 135 steps, about 2,160 rows. With nothing new, it trains nothing.</p>
+    </div>
+    <div>
+      <h2>Stays on the box</h2>
+      <ul class="rules">
+        <li><code>data_policy: local-only</code> is checked in code at every remote call site (labeler, judge, log sink), not only in config validation.</li>
+        <li>Held-out eval rows never enter training. Collect drops them and train refuses a dataset that overlaps.</li>
+        <li>Model servers bind to 127.0.0.1. Secrets come from environment variables; a config names the variable, never the value.</li>
+        <li>Promotion needs a passing gate and a person.</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section><div class="w">
+  <h2>Same config on three machines</h2>
+  <p>Only <code>train.backend</code> and <code>train.python</code> change per machine. The pipeline, registry and gate are identical.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Machine</th><th>Backend</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Framework Desktop, Strix Halo, 128 GB</td><td><code>torch</code>, ROCm</td><td>Insert Coin cycle done; smoke and fresh-clone test pass</td></tr>
+      <tr><td>MacBook Pro, M5 Max, 128 GB</td><td><code>mlx</code></td><td>Written against mlx-lm 0.32.2; first run pending</td></tr>
+      <tr><td>DGX Spark, GB10, 128 GB</td><td><code>cuda</code></td><td>Same PEFT path; setup steps written, not run</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section><div class="w">
+  <h2>Install</h2>
+  <p>On a machine with an NVIDIA or ROCm GPU and torch, or Apple silicon with mlx. The smoke config fine-tunes a 135M model on a few rows and gates it against the base in under a minute.</p>
+  <div class="copyrow"><button id="cp" type="button">Copy</button></div>
+  <pre id="qs">git clone https://github.com/brianleach/flywheel &amp;&amp; cd flywheel
+uv sync --extra torch            # Apple silicon: uv sync --extra mlx
+export FLYWHEEL_PYTHON=~/venvs/torch/bin/python   # where torch has its own venv
+uv run flywheel doctor -c configs/smoke.yaml
+uv run flywheel run -c configs/smoke.yaml --stage all
+uv run flywheel compare &lt;run&gt; -c configs/smoke.yaml</pre>
+  <p class="small muted" style="margin-top:12px"><code>flywheel init &lt;name&gt;</code> writes a commented starter config for your own model. <code>flywheel history</code> prints one line per cycle.</p>
+</div></section>
+
+<section><div class="w">
+  <h2>What it has not shown yet</h2>
+  <ul class="not">
+    <li><b>The loop has not closed.</b> Cycle 1 trained on a static file. The live site was switched to send shadow traffic on Dec 11, 2026, and no real chats have arrived yet; the claim needs at least three gated cycles trained on it, reported either way.</li>
+    <li><b>Teacher labels are not human answers.</b> Traffic rows are labeled by a local model, so the traffic head to head is checked now and then against a person's grading.</li>
+    <li><b>Two of three backends have not run.</b> The fresh-clone test passed on the Framework, where the torch venv and model cache already existed.</li>
+  </ul>
+</div></section>
+</main>
+<footer><div class="w"><a href="https://github.com/brianleach/flywheel">flywheel on GitHub</a>. MIT licensed. Built with Python, uv, Typer, Pydantic, transformers and PEFT, mlx-lm, and ollama for serving.</div></footer>
+<script>{
+const b=document.getElementById('cp');
+b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('qs').textContent);b.textContent='Copied'}catch(e){b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1800)});
+}</script>
+</body>
+</html>
