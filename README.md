@@ -25,10 +25,11 @@ with the data never leaving the machine? One config per model, and the same
 config runs on a Mac (mlx), an AMD box (ROCm) and an NVIDIA box (CUDA).
 
 The test case is Insert Coin, a pinball and arcade repair assistant. Its
-first cycle beat the base Qwen3-8B clearly (token F1 +0.16 on held-out
-repair threads, 38 of 40 better); the next step is cycles trained on real
-use. `docs/roadmap.md` has the plan and `docs/serving-insert-coin.md` how
-the model would serve the real site.
+first cycle beat the base Qwen3-8B clearly (token F1 +0.16 on 100 held-out
+repair threads, 91 better, 9 worse). The live site now copies every chat
+to the box in shadow mode, so the next cycles train on real use.
+`docs/roadmap.md` has the plan and `docs/serving-insert-coin.md` how the
+model serves the real site.
 
 ## Quickstart
 
@@ -62,6 +63,30 @@ commented starter config.
 - **A human approves** after reading the side-by-side report.
 
 See `docs/roadmap.md` for where the project is going.
+
+## Serving a live site
+
+`flywheel run --stage serve` puts the champion behind a logging proxy on
+127.0.0.1. Three settings take it from a local endpoint to one a hosted app
+can use:
+
+- **`serve.engine: ollama`** converts the champion to a quantized GGUF and
+  serves it through the local ollama, which streams and is much faster
+  than the builtin transformers server. `serve.ollama.template` fixes the
+  chat format when it differs from the model's own (Qwen3 with thinking
+  off, for one).
+- **`serve.api_key_env`** makes the proxy refuse requests without that
+  variable's value as a bearer token.
+- **Shadow requests:** a request with `X-Flywheel-Shadow: 1` is answered
+  202 at once and generated and logged afterwards. The app keeps answering
+  with its current model and copies each turn to the box, which logs its
+  own answer for training and comparison, without the app ever waiting.
+
+The server stays bound to 127.0.0.1; a Cloudflare tunnel (or similar)
+carries the app's requests to it. `docs/serving-insert-coin.md` is the
+worked case: tunnel, key, the app-side call and the privacy wording.
+`docs/scheduling.md` runs serving as a boot service that the night job
+pauses for training.
 
 ## Machines
 
