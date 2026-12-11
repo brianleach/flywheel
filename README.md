@@ -37,7 +37,7 @@ On any machine with a GPU backend (an NVIDIA or ROCm GPU with torch, or
 Apple silicon with mlx):
 
 ```bash
-git clone <this repo> && cd flywheel
+git clone https://github.com/brianleach/flywheel && cd flywheel
 uv sync --extra torch            # Apple silicon: uv sync --extra mlx
 # Where torch lives in its own venv (ROCm, CUDA builds), point at it:
 export FLYWHEEL_PYTHON=~/venvs/torch/bin/python
