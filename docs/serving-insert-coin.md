@@ -91,7 +91,7 @@ What it takes:
   `"shadow": true`. The site never waits on the box, and the tunnel's
   100-second limit never applies. More than `serve.shadow_queue` (100)
   waiting are refused with 429.
-- **The tunnel**: `flywheel.example.com` is a CNAME to the box's
+- **The tunnel**: a hostname such as `flywheel.example.com` is a CNAME to the box's
   existing Cloudflare tunnel; its ingress rule points at the proxy on
   127.0.0.1:8200.
 - **Insert Coin**: `apps/web/lib/shadow.ts` posts the system prompt and
