@@ -18,9 +18,9 @@ dependencies = [
 mlx = ["mlx-lm[train]>=0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # torch + PEFT training and serving. torch itself is installed per machine
 # from the ROCm or CUDA index (docs/backends.md), so it is not pinned here.
-torch = ["transformers>=4.57", "peft>=0.19", "accelerate>=1.10", "safetensors>=0.4"]
+torch = ["transformers>=5.27.0", "peft>=0.19", "accelerate>=1.10", "safetensors>=0.4"]
 # NVIDIA: the same PEFT path. vLLM is left out until the vllm engine is built.
-cuda = ["transformers>=4.57", "peft>=0.19", "accelerate>=1.10", "safetensors>=0.4"]
+cuda = ["transformers>=5.27.0", "peft>=0.19", "accelerate>=1.10", "safetensors>=0.4"]
 
 [project.scripts]
 flywheel = "flywheel.cli:app"
