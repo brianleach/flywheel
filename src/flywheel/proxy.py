@@ -131,6 +131,11 @@ def make_proxy(
         def do_GET(self):
             if not self._authorized():
                 return
+            if self.path.rstrip("/").endswith("/models"):
+                # Only the served model: the upstream (ollama) lists every model it has.
+                listing = {"object": "list", "data": [{"id": model_name, "object": "model"}]}
+                self._reply(200, json.dumps(listing).encode())
+                return
             response = client.get(self.path)
             self._reply(response.status_code, response.content)
 

@@ -192,3 +192,10 @@ def test_serve_refuses_to_start_when_its_key_variable_is_unset(ctx, fake_server,
     monkeypatch.delenv("FLYWHEEL_TEST_KEY", raising=False)
     with pytest.raises(RuntimeError, match="FLYWHEEL_TEST_KEY"):
         serve(ctx, check=True)
+
+
+def test_proxy_lists_only_the_served_model(upstream):
+    proxy, url = proxy_url(upstream)
+    listing = httpx.get(url.replace("/chat/completions", "/models")).json()
+    assert [m["id"] for m in listing["data"]] == ["m"]
+    proxy.shutdown()
