@@ -248,6 +248,20 @@ def test_torch_and_mlx_refuse_vllm(make_config):
             get_backend(cfg).server_command(None, "127.0.0.1", 9000, "m")
 
 
+def test_torch_scores_with_builtin_server_when_serving_on_ollama(make_config, tmp_path):
+    # The gate answers eval rows through this server; only day serving uses ollama.
+    from flywheel.backends import get_backend
+
+    cfg = make_config(
+        **{
+            "train.backend": "torch",
+            "serve.engine": "ollama",
+            "serve.ollama": {"llama_cpp": str(tmp_path)},
+        }
+    )
+    assert get_backend(cfg).server_command(None, "127.0.0.1", 9000, "m")[2] == "serve"
+
+
 def champion_on(ctx):
     """Train on the current labeled dataset and make that run the champion."""
     first = train(ctx)["run"]

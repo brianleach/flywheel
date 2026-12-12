@@ -121,7 +121,7 @@ class TorchBackend(Backend):
         return run_dir / "adapter"
 
     def server_command(self, adapter: Path | None, host: str, port: int, name: str) -> list[str]:
-        if self.config.serve.engine != "builtin" and self.name == "torch":
+        if self.config.serve.engine == "vllm" and self.name == "torch":
             raise NotImplementedError(
                 "vLLM serving is cuda-only and not built; use engine: builtin"
             )
