@@ -99,8 +99,15 @@ def make_proxy(
     def drain():
         while True:
             path, request, started = shadow.get()
+            # A shadow copy may end with the site's own answer: the reference
+            # for training, logged with the request but never sent upstream.
+            messages = list(request.get("messages") or [])
+            while messages and messages[-1].get("role") == "assistant":
+                messages.pop()
             try:
-                response = client.post(path, json={**request, "stream": False})
+                response = client.post(
+                    path, json={**request, "messages": messages, "stream": False}
+                )
                 if response.status_code == 200:
                     record(path, request, response.json(), started, False, True)
             except httpx.HTTPError:

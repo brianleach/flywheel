@@ -69,11 +69,9 @@ What it takes:
   still binds to loopback; the tunnel needs an access token so only the
   site can call it. This is an architecture change to flywheel and to its
   127.0.0.1 rule's spirit, so it needs a yes first.
-- **Claude's answer as a label:** collect would read it from the site,
-  through the proxy log (the site sends it as a field) or a source that
-  reads insert-coin's messages table. Either is a new remote data path, so
-  it needs a `data_policy` decision: Insert Coin's traffic is not
-  local-only once it comes from a hosted site.
+- **Claude's answer as a label:** the site sends it as the copy's last
+  message. It arrives on the same inbound request as the question, so
+  flywheel makes no new outbound call and `data_policy` is unchanged.
 - **insert-coin:** a fire-and-forget call after `onFinish`, behind an env
   flag, with a short timeout. One change in the chat route.
 - **Privacy:** users' questions start going to the box. The site's privacy
@@ -90,13 +88,16 @@ What it takes:
   once and generated afterwards, one at a time, then logged with
   `"shadow": true`. The site never waits on the box, and the tunnel's
   100-second limit never applies. More than `serve.shadow_queue` (100)
-  waiting are refused with 429.
+  waiting are refused with 429. When the copy ends with the site's answer,
+  the proxy drops that turn before asking the model and logs the request
+  whole; collect then keeps the answer as the row's label (labeler
+  `site`), so the teacher is not asked.
 - **The tunnel**: a hostname such as `flywheel.example.com` is a CNAME to the box's
   existing Cloudflare tunnel; its ingress rule points at the proxy on
   127.0.0.1:8200.
-- **Insert Coin**: `apps/web/lib/shadow.ts` posts the system prompt and
-  the message text (no user id) from the chat route in `after()`, once
-  the response has gone. Off unless `FLYWHEEL_SHADOW_URL` and
+- **Insert Coin**: `apps/web/lib/shadow.ts` posts the system prompt, the
+  message text and Claude's finished answer (no user id) from the chat
+  route in `after()`, once the response has gone. Off unless `FLYWHEEL_SHADOW_URL` and
   `FLYWHEEL_SHADOW_KEY` are set in Vercel.
 
 ## Step 3: answer a slice for real, with fallback

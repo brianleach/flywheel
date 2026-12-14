@@ -38,6 +38,15 @@ def test_from_traffic_keeps_prompt_and_served_answer_as_meta():
     assert row["meta"]["served"] == "served"
 
 
+def test_a_shadow_copy_keeps_the_sites_answer_as_the_label():
+    messages = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "site answer"}]
+    record = {"ts": 1.0, "shadow": True, "request": {"messages": messages}, "response": {}}
+    row = task.from_traffic(record)
+    assert task.label(row) == "site answer"
+    assert row["meta"]["labeler"] == "site"
+    assert not task.is_labeled(task.from_traffic({**record, "shadow": False}))
+
+
 @pytest.mark.parametrize(
     ("metric", "pred", "ref", "expected"),
     [

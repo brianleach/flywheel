@@ -42,10 +42,16 @@ class LoraLLM(Task):
         row = self.normalize({"messages": request.get("messages")})
         if row is None:
             return None
-        row["messages"] = self._prompt(row)
         response = record.get("response") or {}
         served = ((response.get("choices") or [{}])[0].get("message") or {}).get("content")
         row["meta"] = {"source": "traffic", "served_at": record.get("ts"), "served": served}
+        # A shadow copy's closing assistant turn is the site's own answer (the
+        # proxy did not send it upstream), so it is the label. Elsewhere a
+        # closing assistant turn is a prefill, not an answer.
+        if record.get("shadow") and self.is_labeled(row):
+            row["meta"]["labeler"] = "site"
+        else:
+            row["messages"] = self._prompt(row)
         return row
 
     @staticmethod

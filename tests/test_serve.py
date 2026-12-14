@@ -173,6 +173,23 @@ def test_shadow_requests_are_queued_then_answered_and_logged(ctx, upstream):
     proxy.shutdown()
 
 
+def test_a_shadow_copy_is_answered_without_the_sites_answer(ctx, upstream):
+    log = TrafficLog(traffic_dir(ctx.config), None, "local-only")
+    proxy, url = proxy_url(upstream, log)
+    turns = [*QUESTION["messages"], {"role": "assistant", "content": "A green stone."}]
+    assert (
+        httpx.post(url, json={"messages": turns}, headers={SHADOW_HEADER: "1"}).status_code == 202
+    )
+    for _ in range(50):
+        if list(traffic_dir(ctx.config).glob("*.jsonl")):
+            break
+        time.sleep(0.05)
+    record = next(read_jsonl(next(traffic_dir(ctx.config).glob("*.jsonl"))))
+    assert record["response"]["choices"][0]["message"]["content"] == "echo What is jade?"
+    assert record["request"]["messages"] == turns
+    proxy.shutdown()
+
+
 def test_a_full_shadow_queue_refuses_with_429():
     import socket
 
