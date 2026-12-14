@@ -13,6 +13,13 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 ConfigOpt = Annotated[Path, typer.Option("--config", "-c", exists=True, dir_okay=False)]
 
 
+@app.callback()
+def main() -> None:
+    from flywheel.stages import exit_on_sigterm
+
+    exit_on_sigterm()
+
+
 class Stage(StrEnum):
     all = "all"
     collect = "collect"

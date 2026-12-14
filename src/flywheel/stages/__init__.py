@@ -1,6 +1,8 @@
 """Stages. Each takes a Context, is idempotent, and records its start and end
 in the registry (the scoreboard's source for busy hours)."""
 
+import signal
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import wraps
@@ -21,6 +23,13 @@ class Context:
     @classmethod
     def from_config(cls, config: Config, log: Callable[[str], None] = print) -> "Context":
         return cls(config, Registry(config.db_path), get_task(config.task), log)
+
+
+def exit_on_sigterm() -> None:
+    """Make SIGTERM (systemctl stop, a pause timer's kill) unwind like Ctrl-C,
+    so a stopped stage records its end instead of staying "running" and
+    counting toward busy hours forever."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
 
 def recorded(stage: str):
