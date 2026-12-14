@@ -30,6 +30,18 @@ always finds the GPU free. `flywheel stop` is the backstop.
   a run interrupted by a hang or a reboot resumes from its last checkpoint
   when the same command runs again.
 
+## More than one model a night
+
+`flywheel night -c a.yaml -c b.yaml` runs every stage for each config in
+order, so the models take turns on the GPU. Each one's `train.max_hours`
+caps its share of the night. A model that fails is reported and the next
+one still runs; the exit code is non-zero if any failed. Put the model
+whose traffic matters most first.
+
+With `train.warm_start.min_new_rows` set, a model with too few new rows
+skips training and costs only its collect and label time, so a quiet model
+does not spend hours gating a candidate that a handful of rows cannot move.
+
 ## Training more than one night
 
 A run that needs more than a night, such as a full Insert Coin epoch on

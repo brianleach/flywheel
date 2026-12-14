@@ -32,6 +32,8 @@ train:
   # (about 2.2 h) still fit before morning.
   warm_start:
     replay: 1.0
+    # A 5-row candidate lost its gate (Dec 12); each gate costs 2.2 hours.
+    min_new_rows: 25
   max_hours: 6
   hyperparameters:
     rank: 16

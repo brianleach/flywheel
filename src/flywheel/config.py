@@ -97,6 +97,9 @@ class WarmStart(Strict):
     replay: float = Field(1.0, ge=0)
     """Earlier rows replayed per new row, so the new rows do not wash out
     what the champion already knew."""
+    min_new_rows: int = Field(1, ge=1)
+    """Train waits for this many rows the champion has not seen: a handful
+    rarely moves the gate, and every gate costs hours of eval."""
 
 
 class Train(Strict):

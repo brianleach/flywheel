@@ -308,6 +308,26 @@ def test_warm_start_with_nothing_new_trains_nothing(labeled, monkeypatch):
     assert len(backend.calls) == 1
 
 
+def test_warm_start_waits_for_min_new_rows(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend())
+    first = champion_on(labeled)
+    labeled.config.train.warm_start = WarmStart(min_new_rows=5)
+    add_labeled_rows(labeled, 4)
+    assert train(labeled) == {"run": None, "skipped": True}
+    labeled.config.train.warm_start = WarmStart()
+    assert train(labeled)["run"] != first
+    assert len(backend.calls) == 2
+
+
+def test_min_new_rows_leaves_run_ids_unchanged(labeled):
+    from flywheel.stages.train import run_id
+
+    labeled.config.train.warm_start = WarmStart()
+    before = run_id(labeled, "d", "p")
+    labeled.config.train.warm_start = WarmStart(min_new_rows=50)
+    assert run_id(labeled, "d", "p") == before
+
+
 def test_warm_start_from_base_trains_everything(labeled, monkeypatch):
     backend = use(monkeypatch, FakeBackend())
     labeled.config.train.warm_start = WarmStart()

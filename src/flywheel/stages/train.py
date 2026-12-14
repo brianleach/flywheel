@@ -42,7 +42,10 @@ def run_id(ctx: Context, dataset: str, parent: str | None) -> str:
     }
     # Added only when set, so ids from before these settings existed still match.
     if cfg.train.warm_start is not None:
-        settings["warm_start"] = cfg.train.warm_start.model_dump(mode="json")
+        # min_new_rows decides whether to train, not what is trained.
+        settings["warm_start"] = cfg.train.warm_start.model_dump(
+            mode="json", exclude={"min_new_rows"}
+        )
         settings["parent"] = parent
     if cfg.train.max_hours is not None:
         settings["max_hours"] = cfg.train.max_hours
@@ -124,8 +127,11 @@ def train(ctx: Context) -> dict:
         raise EvalLeak(f"{len(leaked)} eval rows are in the training data; refusing to train")
 
     rows, parent, counts = warm_start_rows(ctx, rows)
-    if parent is not None and counts["new_rows"] == 0:
-        ctx.log(f"train: no rows that champion {parent} has not seen; nothing to train")
+    if parent is not None and counts["new_rows"] < cfg.train.warm_start.min_new_rows:
+        ctx.log(
+            f"train: {counts['new_rows']} rows that champion {parent} has not seen, "
+            f"waiting for {cfg.train.warm_start.min_new_rows}; nothing to train"
+        )
         return {"run": None, "skipped": True}
     rid = run_id(ctx, labeled["hash"], parent)
     existing = reg.get_run(rid)

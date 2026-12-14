@@ -43,6 +43,26 @@ def run(
 
 
 @app.command()
+def night(
+    configs: Annotated[list[Path], typer.Option("--config", "-c", exists=True, dir_okay=False)],
+) -> None:
+    """Run every stage for each config in order, one GPU job at a time. A
+    failing model does not stop the ones after it; the exit code reports it."""
+    from flywheel.pipeline import run_stages
+
+    failed = []
+    for config in configs:
+        typer.echo(f"night: {config}")
+        try:
+            run_stages(_context(config), "all")
+        except Exception as e:
+            typer.echo(f"night: {config} failed: {e!r}")
+            failed.append(config)
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
 def stop(config: ConfigOpt) -> None:
     """Stop this model's server (sends SIGTERM to `run --stage serve`)."""
     from flywheel.stages.serve import stop_serving
