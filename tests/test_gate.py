@@ -300,3 +300,100 @@ def test_judge_scores_respect_local_only(two_runs, monkeypatch):
     two_runs.config.eval.judge = Judge(base_url="https://api.example.com/v1", model="j")
     with pytest.raises(PolicyViolation):
         gate(two_runs)
+
+
+SCORER = """
+import json, sys
+payload = json.load(sys.stdin)
+with open(sys.argv[1], "a") as f:
+    f.write(json.dumps(payload) + "\\n")
+print("scoring")
+print("0.0" if payload["answer"] == "no idea" else "1.0")
+"""
+
+
+def scorer(tmp_path, script=SCORER):
+    import sys
+
+    seen = tmp_path / "seen.jsonl"
+    return [sys.executable, "-c", script, str(seen)], seen
+
+
+def seen_rows(seen):
+    import json
+
+    return [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+
+
+def test_command_scores_answers_from_stdin_and_caches_them(two_runs, monkeypatch, tmp_path):
+    answers(monkeypatch, {BASE: False, "smoke-bbb": True})
+    two_runs.config.eval.metric = "command"
+    two_runs.config.eval.command, seen = scorer(tmp_path)
+    assert gate(two_runs)["action"] == "pending_approval"
+    payloads = seen_rows(seen)
+    assert len(payloads) == 8
+    evals = gate_module.load_eval(two_runs.config, two_runs.task)
+    first = evals.rows[0]
+    assert {"key": two_runs.task.key(first), "row": first, "answer": "no idea"} in payloads
+    gate_module.row_scores(two_runs, "smoke-bbb", evals)
+    assert len(seen_rows(seen)) == 8
+
+
+def test_a_changed_command_rescores(two_runs, monkeypatch, tmp_path):
+    answers(monkeypatch, {"smoke-bbb": True})
+    two_runs.config.eval.metric = "command"
+    two_runs.config.eval.command, seen = scorer(tmp_path)
+    evals = gate_module.load_eval(two_runs.config, two_runs.task)
+    gate_module.row_scores(two_runs, "smoke-bbb", evals)
+    two_runs.config.eval.command = [*two_runs.config.eval.command, "changed"]
+    _, scores = gate_module.row_scores(two_runs, "smoke-bbb", evals)
+    assert len(seen_rows(seen)) == 8 and scores == [1.0] * 4
+
+
+def test_the_command_runs_from_the_config_root(two_runs, monkeypatch, tmp_path):
+    import sys
+
+    answers(monkeypatch, {"smoke-bbb": True})
+    (two_runs.config.root / "score.py").write_text("print(1)\n")
+    two_runs.config.eval.metric = "command"
+    two_runs.config.eval.command = [sys.executable, "score.py"]
+    evals = gate_module.load_eval(two_runs.config, two_runs.task)
+    assert gate_module.row_scores(two_runs, "smoke-bbb", evals)[1] == [1.0] * 4
+
+
+@pytest.mark.parametrize(
+    "script, reason, timeout",
+    [
+        ("import sys; sys.stderr.write('boom\\n'); sys.exit(3)", "exit status 3", 60),
+        ("print(1.5)", "not a score", 60),
+        ("print(-0.1)", "not a score", 60),
+        ("print('pass')", "not a score", 60),
+        ("pass", "not a score", 60),
+        ("import time; time.sleep(5)", "timed out", 0.5),
+    ],
+)
+def test_a_broken_scorer_is_an_error_not_a_zero(two_runs, monkeypatch, script, reason, timeout):
+    import sys
+
+    answers(monkeypatch, {"smoke-bbb": True})
+    two_runs.config.eval.metric = "command"
+    two_runs.config.eval.command = [sys.executable, "-c", script]
+    two_runs.config.eval.command_timeout_s = timeout
+    evals = gate_module.load_eval(two_runs.config, two_runs.task)
+    with pytest.raises(gate_module.CommandError, match=reason) as err:
+        gate_module.row_scores(two_runs, "smoke-bbb", evals)
+    assert two_runs.task.key(evals.rows[0]) in str(err.value)
+    if "boom" in script:
+        assert "boom" in str(err.value)
+
+
+def test_command_metric_takes_eval_rows_without_a_reference(two_runs, tmp_path):
+    import json
+
+    path = tmp_path / "unlabeled.jsonl"
+    path.write_text(json.dumps({"prompt": "write a test"}) + "\n")
+    two_runs.config.eval.path = path
+    with pytest.raises(ValueError, match="reference answer"):
+        gate_module.load_eval(two_runs.config, two_runs.task)
+    two_runs.config.eval.metric = "command"
+    assert len(gate_module.load_eval(two_runs.config, two_runs.task).rows) == 1

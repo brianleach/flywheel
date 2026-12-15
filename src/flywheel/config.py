@@ -139,8 +139,12 @@ class Eval(Strict):
     sample: int | None = None
     """Use a seeded random sample of N rows instead; fixed for a given seed."""
     seed: int = 0
-    metric: Literal["token_f1", "exact", "contains", "judge"] = "token_f1"
+    metric: Literal["token_f1", "exact", "contains", "judge", "command"] = "token_f1"
     judge: Judge | None = None
+    command: list[str] | None = None
+    """metric command: argv run without a shell, from the config's root, once
+    per row; see gate.command_scores."""
+    command_timeout_s: float = 1800.0
     max_tokens: int = 512
     timeout_s: float = 900.0
     """Seconds one answer may take; a long answer from an 8B model on the
@@ -150,6 +154,8 @@ class Eval(Strict):
     def _judge_needs_endpoint(self):
         if self.metric == "judge" and self.judge is None:
             raise ValueError("eval.metric judge needs eval.judge")
+        if self.metric == "command" and not self.command:
+            raise ValueError("eval.metric command needs eval.command")
         return self
 
 

@@ -62,6 +62,21 @@ commented starter config.
   rejects the candidate.
 - **A human approves** after reading the side-by-side report.
 
+`eval.metric` scores each eval row: `token_f1`, `exact` and `contains`
+against the reference answer, `judge` by a local model, or `command` by
+running a tool. With `metric: command`, `eval.command` is an argv list run
+without a shell, from the config's root, once per row; eval rows need no
+reference answer. It gets
+`{"key": ..., "row": ..., "answer": ...}` as JSON on stdin and prints its
+score, a number from 0 to 1, as the last non-empty line of stdout. Scores are
+cached per row under a hash of the command, so a stopped gate resumes and a
+changed command rescores (editing a script the command names does not
+change the hash, so rename it or add an argument). A non-zero exit, a timeout
+(`eval.command_timeout_s`, default 1800) or a last line that is not a score
+stops the gate with the row's key and the end of stderr, rather than scoring
+the row as zero. The command runs after the model server has stopped, so it
+has the machine to itself.
+
 See `docs/roadmap.md` for where the project is going.
 
 ## Serving a live site

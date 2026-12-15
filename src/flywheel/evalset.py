@@ -23,7 +23,7 @@ def load_eval(config: Config, task: Task) -> EvalSet:
         row = task.normalize(raw)
         if row is None:
             raise ValueError(f"{config.eval.path}: a row is not a valid {task.name} row")
-        if config.eval.metric != "judge" and not task.is_labeled(row):
+        if config.eval.metric not in {"judge", "command"} and not task.is_labeled(row):
             raise ValueError(f"{config.eval.path}: eval rows need a reference answer")
         rows.append(row)
         if config.eval.limit and len(rows) >= config.eval.limit:

@@ -10,6 +10,7 @@ writes a side-by-side report for the approver. A pass only marks the run
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 from flywheel import preflight, stats
@@ -63,6 +64,15 @@ class JudgeError(RuntimeError):
             f"the judge's reply has no verdict: {reply!r}. A thinking model spends its "
             f"few tokens thinking; set reasoning_effort: none on the judge"
         )
+
+
+class CommandError(RuntimeError):
+    """A scoring command that failed or printed no score. Scoring it as a zero
+    would let a misconfigured scorer fail every candidate without a word."""
+
+    def __init__(self, key: str, status: str, stderr: str):
+        tail = "\n".join(stderr.splitlines()[-20:])
+        super().__init__(f"eval command failed on row {key}: {status}. stderr tail:\n{tail}")
 
 
 def answers_path(ctx: Context, ref: str, evals: EvalSet) -> Path:
@@ -148,11 +158,66 @@ def judge_one(client: ChatClient, ctx: Context, row: dict, answer: str) -> float
     return (int(found.group(1)) - 1) / 9
 
 
+def command_scores(ctx: Context, ref: str, evals: EvalSet, answers: list[str]) -> list[float]:
+    """Scores from running eval.command once per row, for answers only a tool
+    can check (a unit test that must run, say). Runs come after generate has
+    stopped the model server, so the scorer has the machine to itself, and
+    are cached per row under the command's hash, so a stopped gate resumes
+    and a changed command rescores."""
+    # The command runs locally and flywheel makes no network call for it, so
+    # no data_policy check applies.
+    command = ctx.config.eval.command
+    ident = sha256_text(canonical(command))[:8]
+    path = ctx.config.runs_dir / "gate" / f"{ref}-{evals.hash}-command-{ident}.jsonl"
+    done = {r["key"]: r["score"] for r in read_jsonl(path)} if path.exists() else {}
+    scores = []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as out:
+        for row, answer in zip(evals.rows, answers, strict=True):
+            key = ctx.task.key(row)
+            if key not in done:
+                done[key] = command_one(ctx, key, row, answer)
+                out.write(json.dumps({"key": key, "score": done[key]}) + "\n")
+                out.flush()
+            scores.append(done[key])
+    return scores
+
+
+def command_one(ctx: Context, key: str, row: dict, answer: str) -> float:
+    try:
+        proc = subprocess.run(
+            ctx.config.eval.command,
+            input=json.dumps({"key": key, "row": row, "answer": answer}),
+            capture_output=True,
+            text=True,
+            cwd=ctx.config.root,
+            timeout=ctx.config.eval.command_timeout_s,
+        )
+    except subprocess.TimeoutExpired as e:
+        stderr = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else e.stderr
+        raise CommandError(key, f"timed out after {e.timeout}s", stderr or "") from None
+    if proc.returncode != 0:
+        raise CommandError(key, f"exit status {proc.returncode}", proc.stderr)
+    lines = [line for line in proc.stdout.splitlines() if line.strip()]
+    try:
+        score = float(lines[-1])
+    except (IndexError, ValueError):
+        score = None
+    if score is None or not 0 <= score <= 1:
+        last = lines[-1] if lines else ""
+        raise CommandError(
+            key, f"exit status 0, last stdout line {last!r} is not a score in [0, 1]", proc.stderr
+        )
+    return score
+
+
 def row_scores(ctx: Context, ref: str, evals: EvalSet) -> tuple[list[str], list[float]]:
     cfg = ctx.config
     answers = generate(ctx, ref, evals)
     if cfg.eval.metric == "judge":
         scores = judge_scores(ctx, ref, evals, answers)
+    elif cfg.eval.metric == "command":
+        scores = command_scores(ctx, ref, evals, answers)
     else:
         scores = [
             ctx.task.score(a, ctx.task.label(r), cfg.eval.metric)

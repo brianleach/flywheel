@@ -57,6 +57,11 @@ def test_judge_metric_needs_a_judge(make_config):
         make_config(**{"eval.metric": "judge"})
 
 
+def test_command_metric_needs_a_command(make_config):
+    with pytest.raises(ValidationError, match="eval.command"):
+        make_config(**{"eval.metric": "command"})
+
+
 def test_home_paths_expand(make_config):
     cfg = make_config(**{"eval.path": "~/somewhere/eval.jsonl"})
     assert "~" not in str(cfg.eval.path) and cfg.eval.path.is_absolute()
