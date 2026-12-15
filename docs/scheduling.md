@@ -42,6 +42,34 @@ With `train.warm_start.min_new_rows` set, a model with too few new rows
 skips training and costs only its collect and label time, so a quiet model
 does not spend hours gating a candidate that a handful of rows cannot move.
 
+## Training by day too
+
+When there is no live traffic to serve, the day is idle GPU time. A second
+timer runs the same `flywheel night` list in a day window:
+
+`flywheel-day.service`:
+
+```ini
+[Service]
+Type=oneshot
+# The night run can overrun the window's start; two runs would share the GPU.
+ExecCondition=/bin/sh -c '! systemctl --user is-active -q flywheel-night.service'
+# The window's end: the stop's SIGTERM records the stage's end, and the next
+# window resumes from the last checkpoint.
+TimeoutStartSec=8h
+WorkingDirectory=%h/code/flywheel
+EnvironmentFile=%h/.config/flywheel/serve.env
+ExecStartPre=/usr/bin/systemctl --user stop flywheel-serve.service
+ExecStart=%h/code/flywheel/.venv/bin/flywheel night -c configs/a.yaml -c configs/b.yaml
+ExecStopPost=/usr/bin/systemctl --user start flywheel-serve.service
+```
+
+`flywheel-day.timer` is the night timer with `OnCalendar=*-*-* 09:00`. A
+model with fewer than `min_new_rows` new rows trains nothing, so serving is
+back within minutes on most days; the window matters for a first cycle or a
+run that needs more than a night. Serving is down while a day run trains, so
+anything calling the model must fail quietly.
+
 ## Training more than one night
 
 A run that needs more than a night, such as a full Insert Coin epoch on
@@ -132,7 +160,7 @@ ExecStopPost=/usr/bin/systemctl --user start flywheel-serve.service
 
 `ExecStopPost` runs whether the night succeeded or failed, so serving
 always comes back. Use the timer above with `Persistent=false`: a missed
-night should not start training in the daytime. After
+night should not start training at an hour nobody chose. After
 `flywheel promote <run> --approve`, run
 `systemctl --user restart flywheel-serve` to serve the new champion.
 
