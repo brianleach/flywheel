@@ -93,6 +93,7 @@ class TorchBackend(Backend):
             "base_model": self.config.base_model,
             "chat_template_kwargs": self.config.chat_template_kwargs,
             "attn": "eager",
+            "attention_chunk": self.config.train.attention_chunk,
             **extra,
         }
 

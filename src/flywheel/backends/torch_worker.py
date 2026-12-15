@@ -36,15 +36,69 @@ def device_map():
     return {"": 0} if torch.cuda.is_available() else "cpu"
 
 
+def chunked_eager_attention(chunk):
+    """Eager attention, `chunk` query rows at a time, each chunk checkpointed.
+
+    Plain eager attention holds a heads x len x len score matrix in fp32 for
+    the softmax: 18 GiB at 12k tokens for Qwen3-8B, more than the GPU has
+    left beside the weights. Per chunk it is len / chunk times smaller, and
+    the checkpoint keeps backward from saving every chunk's probabilities at
+    once. The math per query row is unchanged.
+    """
+    import torch
+    from torch.utils.checkpoint import checkpoint
+
+    def one(module, query, key, value, mask, scaling, dropout):
+        weights = torch.matmul(query, key.transpose(2, 3)) * scaling
+        if mask is not None:
+            if mask.dtype == torch.bool:
+                weights = weights.masked_fill(~mask, torch.finfo(weights.dtype).min)
+            else:
+                weights = weights + mask
+        weights = torch.nn.functional.softmax(weights, dim=-1, dtype=torch.float32)
+        weights = weights.to(query.dtype)
+        weights = torch.nn.functional.dropout(weights, p=dropout, training=module.training)
+        return torch.matmul(weights, value)
+
+    def attention(module, query, key, value, attention_mask, scaling, dropout=0.0, **kwargs):
+        groups = module.num_key_value_groups
+        key = key.repeat_interleave(groups, dim=1)
+        value = value.repeat_interleave(groups, dim=1)
+        parts = []
+        for start in range(0, query.shape[2], chunk):
+            q = query[:, :, start : start + chunk]
+            mask = None
+            if attention_mask is not None:
+                mask = attention_mask[:, :, start : start + chunk, : key.shape[-2]]
+            if torch.is_grad_enabled():
+                part = checkpoint(
+                    one, module, q, key, value, mask, scaling, dropout, use_reentrant=False
+                )
+            else:
+                part = one(module, q, key, value, mask, scaling, dropout)
+            parts.append(part)
+        return torch.cat(parts, dim=2).transpose(1, 2).contiguous(), None
+
+    return attention
+
+
 def load_base(spec):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    attn = spec.get("attn", "eager")
+    if spec.get("attention_chunk"):
+        from transformers import AttentionInterface, AttentionMaskInterface
+        from transformers.masking_utils import eager_mask
+
+        attn = "chunked_eager"
+        AttentionInterface.register(attn, chunked_eager_attention(spec["attention_chunk"]))
+        AttentionMaskInterface.register(attn, eager_mask)
     tokenizer = AutoTokenizer.from_pretrained(spec["base_model"])
     model = AutoModelForCausalLM.from_pretrained(
         spec["base_model"],
         dtype=torch.bfloat16,
-        attn_implementation=spec.get("attn", "eager"),
+        attn_implementation=attn,
         device_map=device_map(),
     )
     return model, tokenizer

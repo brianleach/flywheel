@@ -47,7 +47,11 @@ What a Spark needs before its first run, in order:
    `uv pip install` the `cuda` extra into that venv. Watch for any compiled
    dependency without an aarch64 wheel.
 3. **Attention.** The worker uses eager attention, which runs everywhere.
-   `sdpa` is faster on NVIDIA and can be tried once eager works.
+   `sdpa` is faster on NVIDIA and can be tried once eager works. Eager
+   holds a heads x length x length fp32 score matrix: for Qwen3-8B at 12k
+   tokens that is 18 GiB, which ran a 64 GiB Strix Halo out of memory.
+   `train.attention_chunk: 2048` computes it 2048 query rows at a time,
+   each chunk checkpointed; the same rows then peaked at 33 GiB.
 4. **Smoke.** `train.backend: cuda`, `train.python` at the new venv, then
    `flywheel run -c configs/smoke.yaml --stage all`. Record the run in the
    README with seconds per step and peak memory.

@@ -328,6 +328,20 @@ def test_min_new_rows_leaves_run_ids_unchanged(labeled):
     assert run_id(labeled, "d", "p") == before
 
 
+def test_attention_chunk_reaches_the_worker_and_leaves_run_ids_unchanged(
+    make_config, labeled, tmp_path
+):
+    from flywheel.stages.train import run_id
+
+    before = run_id(labeled, "d", None)
+    labeled.config.train.attention_chunk = 2048
+    assert run_id(labeled, "d", None) == before
+    cfg = make_config()
+    cfg.train.attention_chunk = 2048
+    TorchBackend(cfg).train_command(tmp_path, 30, None)
+    assert json.loads((tmp_path / "spec.json").read_text())["attention_chunk"] == 2048
+
+
 def test_warm_start_from_base_trains_everything(labeled, monkeypatch):
     backend = use(monkeypatch, FakeBackend())
     labeled.config.train.warm_start = WarmStart()

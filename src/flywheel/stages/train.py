@@ -37,9 +37,11 @@ def run_id(ctx: Context, dataset: str, parent: str | None) -> str:
         "base_model": cfg.base_model,
         "chat_template_kwargs": cfg.chat_template_kwargs,
         "train": cfg.train.model_dump(
-            mode="json", exclude={"python", "env", "preflight", "warm_start", "max_hours"}
+            mode="json",
+            exclude={"python", "env", "preflight", "warm_start", "max_hours", "attention_chunk"},
         ),
     }
+    # attention_chunk changes how attention is computed, not what is trained.
     # Added only when set, so ids from before these settings existed still match.
     if cfg.train.warm_start is not None:
         # min_new_rows decides whether to train, not what is trained.

@@ -117,6 +117,9 @@ class Train(Strict):
     max_hours: float | None = Field(None, gt=0)
     """Cap steps so training ends within this many hours, at the step time
     measured on this model's last run with the same backend."""
+    attention_chunk: int | None = Field(None, gt=0)
+    """torch: compute attention this many query rows at a time, so rows of
+    10k tokens and more fit in GPU memory. Same math, a little slower."""
 
 
 class Judge(Strict):
