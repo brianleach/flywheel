@@ -3,7 +3,8 @@
 One box, two shifts. At night it stops serving, pulls in the day's traffic,
 labels it, trains and gates a candidate. In the morning a human reads the
 gate result and approves or not. By day it serves the champion and logs
-traffic for the next night.
+traffic for the next night, and drains the same config list during quiet
+stretches.
 
 ```
 22:00  flywheel stop     --config configs/<model>.yaml
@@ -64,6 +65,12 @@ leaving your current directory:
 flywheel init model --dir ~/code/other
 ```
 
+Run it once from any folder with an absolute config path:
+
+```bash
+flywheel run -c ~/code/other/configs/model.yaml --stage all
+```
+
 Add the config by absolute path to the same `flywheel night` list instead of
 giving it its own timer:
 
@@ -108,7 +115,7 @@ Description=flywheel: log-only proxy during a daytime drain
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/flywheel capture -c configs/a.yaml -c %h/code/other/configs/b.yaml
+ExecStart=%h/.local/bin/flywheel capture -c %h/code/flywheel/configs/a.yaml -c %h/code/other/configs/b.yaml
 ```
 
 `flywheel-drain.service`:
@@ -122,14 +129,14 @@ Type=oneshot
 # The night run can overrun the day; two runs would share the GPU.
 ExecCondition=/bin/sh -c '! systemctl --user is-active -q flywheel-night.service'
 # Keep serving up unless traffic has been quiet.
-ExecCondition=%h/.local/bin/flywheel drain --check -c configs/a.yaml -c %h/code/other/configs/b.yaml --quiet-minutes 15
-# The window ends at 22:00; SIGTERM records the stage's end and the next
-# idle window resumes from the last checkpoint.
+ExecCondition=%h/.local/bin/flywheel drain --check -c %h/code/flywheel/configs/a.yaml -c %h/code/other/configs/b.yaml --quiet-minutes 15
+# Bound a single drain; SIGTERM records the stage's end and the next idle
+# window resumes from the last checkpoint.
 TimeoutStartSec=8h
 # List any other serve units too.
 ExecStartPre=/usr/bin/systemctl --user stop flywheel-serve.service
 ExecStartPre=/usr/bin/systemctl --user start flywheel-capture.service
-ExecStart=%h/.local/bin/flywheel drain -c configs/a.yaml -c %h/code/other/configs/b.yaml --quiet-minutes 15
+ExecStart=%h/.local/bin/flywheel drain -c %h/code/flywheel/configs/a.yaml -c %h/code/other/configs/b.yaml --quiet-minutes 15
 ExecStopPost=/usr/bin/systemctl --user stop flywheel-capture.service
 ExecStopPost=/usr/bin/systemctl --user start flywheel-serve.service
 ```
