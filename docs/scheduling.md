@@ -42,33 +42,113 @@ With `train.warm_start.min_new_rows` set, a model with too few new rows
 skips training and costs only its collect and label time, so a quiet model
 does not spend hours gating a candidate that a handful of rows cannot move.
 
-## Training by day too
+## A config outside the flywheel checkout
 
-When there is no live traffic to serve, the day is idle GPU time. A second
-timer runs the same `flywheel night` list in a day window:
+Install the command once so a timer does not need the checkout as its working
+directory:
 
-`flywheel-day.service`:
+```bash
+uv tool install --editable ~/code/flywheel
+```
+
+That puts `flywheel` on `PATH` (`~/.local/bin/flywheel`) and tracks the
+checkout, so new commits take effect without reinstalling.
+
+Config paths resolve against the folder above the config's directory, not the
+process working directory. A config at `~/code/other/configs/model.yaml` has
+`~/code/other` as its base, and `root: data` puts its data, runs and artifacts
+under `~/code/other/data`. To write a starter in another project without
+leaving your current directory:
+
+```bash
+flywheel init model --dir ~/code/other
+```
+
+Add the config by absolute path to the same `flywheel night` list instead of
+giving it its own timer:
 
 ```ini
+ExecStart=%h/.local/bin/flywheel night \
+  -c %h/code/flywheel/configs/a.yaml \
+  -c %h/code/other/configs/b.yaml
+```
+
+`WorkingDirectory` is not needed. Put jobs from different roots in this one
+list: the GPU preflight only sees pidfiles under a config's own `root`, so two
+timers for different roots would not see each other and could train on the GPU
+at once. The list runs them one at a time.
+
+systemd does not read shell exports. Set `train.python` in the config, or add
+`Environment=FLYWHEEL_PYTHON=...` to the unit; `serve.env` carries only the
+serve key.
+
+## Draining during the day
+
+The night timer is the full drain window. During the day, serving has
+priority, but the GPU can drain the same config list whenever served traffic
+has been quiet for `--quiet-minutes` (default 15). Probes do not count as
+traffic; shadow requests do.
+
+The proxy and traffic logs are CPU-only, so a log-only proxy runs on the
+serve ports while training uses the GPU:
+
+- `flywheel capture -c a.yaml -c b.yaml` listens on each config's serve port
+  and logs non-probe requests to the traffic files without loading a model.
+  Shadow requests get 202; live requests get 503 so the site falls back.
+- `flywheel drain -c a.yaml -c b.yaml` checks the quiet window, then runs
+  collect, label, train and gate per config. If real traffic appears while it
+  runs, it stops before the next stage or config, leaving the rest for the
+  next idle window. It skips the serve check; serving comes back after.
+
+`flywheel-capture.service`:
+
+```ini
+[Unit]
+Description=flywheel: log-only proxy during a daytime drain
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/flywheel capture -c configs/a.yaml -c %h/code/other/configs/b.yaml
+```
+
+`flywheel-drain.service`:
+
+```ini
+[Unit]
+Description=flywheel: drain training during quiet daytime traffic
+
 [Service]
 Type=oneshot
-# The night run can overrun the window's start; two runs would share the GPU.
+# The night run can overrun the day; two runs would share the GPU.
 ExecCondition=/bin/sh -c '! systemctl --user is-active -q flywheel-night.service'
-# The window's end: the stop's SIGTERM records the stage's end, and the next
-# window resumes from the last checkpoint.
+# Keep serving up unless traffic has been quiet.
+ExecCondition=%h/.local/bin/flywheel drain --check -c configs/a.yaml -c %h/code/other/configs/b.yaml --quiet-minutes 15
+# The window ends at 22:00; SIGTERM records the stage's end and the next
+# idle window resumes from the last checkpoint.
 TimeoutStartSec=8h
-WorkingDirectory=%h/code/flywheel
-EnvironmentFile=%h/.config/flywheel/serve.env
+# List any other serve units too.
 ExecStartPre=/usr/bin/systemctl --user stop flywheel-serve.service
-ExecStart=%h/code/flywheel/.venv/bin/flywheel night -c configs/a.yaml -c configs/b.yaml
+ExecStartPre=/usr/bin/systemctl --user start flywheel-capture.service
+ExecStart=%h/.local/bin/flywheel drain -c configs/a.yaml -c %h/code/other/configs/b.yaml --quiet-minutes 15
+ExecStopPost=/usr/bin/systemctl --user stop flywheel-capture.service
 ExecStopPost=/usr/bin/systemctl --user start flywheel-serve.service
 ```
 
-`flywheel-day.timer` is the night timer with `OnCalendar=*-*-* 09:00`. A
-model with fewer than `min_new_rows` new rows trains nothing, so serving is
-back within minutes on most days; the window matters for a first cycle or a
-run that needs more than a night. Serving is down while a day run trains, so
-anything calling the model must fail quietly.
+`flywheel-drain.timer` checks every 15 minutes from 08:00 to 21:45:
+
+```ini
+[Timer]
+OnCalendar=*-*-* 08..21:00/15
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+```
+
+A model with fewer than `min_new_rows` new rows trains nothing, so most
+day ticks return quickly. The capture proxy keeps logging requests while a
+drain runs, so traffic is not lost just because the model server is stopped.
+Enable with `systemctl --user enable --now flywheel-drain.timer`.
 
 ## Training more than one night
 

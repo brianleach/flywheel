@@ -70,6 +70,46 @@ def night(
 
 
 @app.command()
+def drain(
+    configs: Annotated[list[Path], typer.Option("--config", "-c", exists=True, dir_okay=False)],
+    quiet_minutes: Annotated[
+        float,
+        typer.Option("--quiet-minutes", help="Skip when real traffic arrived in this many minutes"),
+    ] = 15.0,
+    check: Annotated[
+        bool,
+        typer.Option("--check", help="Exit 0 if traffic is quiet, 1 if recent; run no stages"),
+    ] = False,
+) -> None:
+    """Drain configs while served traffic is quiet, pausing at stage boundaries."""
+    from flywheel.activity import traffic_recent
+    from flywheel.pipeline import drain as run_drain
+    from flywheel.stages import Context
+
+    loaded = [load_config(config) for config in configs]
+    if check:
+        if traffic_recent(loaded, quiet_minutes * 60):
+            typer.echo(f"drain: traffic within {quiet_minutes:g} min")
+            raise typer.Exit(1)
+        typer.echo(f"drain: quiet for {quiet_minutes:g} min")
+        return
+    ctxs = [Context.from_config(cfg, log=typer.echo) for cfg in loaded]
+    failed = run_drain(ctxs, quiet_minutes * 60, log=typer.echo)
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def capture(
+    configs: Annotated[list[Path], typer.Option("--config", "-c", exists=True, dir_okay=False)],
+) -> None:
+    """Log requests on the serve ports without loading a model, for a daytime drain."""
+    from flywheel.capture import run_capture
+
+    run_capture([load_config(config) for config in configs], log=typer.echo)
+
+
+@app.command()
 def stop(config: ConfigOpt) -> None:
     """Stop this model's server (sends SIGTERM to `run --stage serve`)."""
     from flywheel.stages.serve import stop_serving
@@ -201,12 +241,19 @@ def init(
     name: Annotated[str, typer.Argument(help="Model name: lowercase letters, digits, - and _")],
     backend: Annotated[str, typer.Option(help="torch, cuda or mlx")] = "torch",
     base_model: Annotated[str, typer.Option(help="Hugging Face model id")] = ("Qwen/Qwen3-0.6B"),
+    directory: Annotated[
+        Path | None,
+        typer.Option(
+            "--dir", help="Project root to write configs/ under (default: current directory)"
+        ),
+    ] = None,
 ) -> None:
     """Write a commented starter config to configs/<name>.yaml."""
     from flywheel.starter import write_starter
 
+    base = directory if directory is not None else Path.cwd()
     try:
-        path = write_starter(Path("configs"), name, backend, base_model)
+        path = write_starter(base / "configs", name, backend, base_model)
     except FileExistsError as e:
         typer.echo(str(e))
         raise typer.Exit(1) from e

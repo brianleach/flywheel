@@ -153,6 +153,10 @@ uv run flywheel run --config configs/smoke.yaml --stage serve --for 50400
 uv run flywheel scoreboard --config configs/smoke.yaml
 ```
 
+To run a config that lives in another repo, or from a systemd unit with no
+`WorkingDirectory`, install the command once with
+`uv tool install --editable ~/code/flywheel`; see `docs/scheduling.md`.
+
 `configs/smoke.yaml` is set for the Framework (`backend: torch`). On the Mac,
 set `train.backend: mlx` and drop `train.python`.
 

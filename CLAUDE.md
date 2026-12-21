@@ -47,6 +47,12 @@ uv run flywheel run --config configs/smoke.yaml --stage all
 
 ## Rules
 
+- **This repo is public. Sanitize before committing.** No private project
+  names, personal paths, customer data, or secrets in code, docs, tests,
+  examples, configs, or commit messages. Use generic placeholders such as
+  `~/code/other/configs/model.yaml` or `configs/a.yaml`. Model configs, data,
+  runs and artifacts may live in separate repos that are private; keep their
+  names, paths and contents out of this repo.
 - **Never commit data, model weights, adapters or secrets.** `data/`,
   `artifacts/`, `runs/` and `.env` are ignored.
 - **Secrets come from environment variables only.** A config names the
