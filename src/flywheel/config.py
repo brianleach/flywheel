@@ -322,8 +322,9 @@ def load_config(path: Path) -> Config:
     config.eval.path = _resolve(base, config.eval.path)
     if config.serve.ollama is not None:
         config.serve.ollama.llama_cpp = _resolve(base, config.serve.ollama.llama_cpp)
+        config.serve.ollama.quantize = _resolve(base, config.serve.ollama.quantize)
         if config.serve.ollama.template is not None:
             config.serve.ollama.template = _resolve(base, config.serve.ollama.template)
     if config.train.python is not None:
-        config.train.python = config.train.python.expanduser()
+        config.train.python = _resolve(base, config.train.python)
     return config.model_copy(update=resolved)

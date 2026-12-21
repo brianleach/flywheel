@@ -37,3 +37,10 @@ def test_night_runs_every_config_after_a_failure(tmp_path, monkeypatch):
 def test_run_requires_config():
     result = runner.invoke(app, ["run"])
     assert result.exit_code != 0
+
+
+def test_init_writes_under_an_explicit_project_dir(tmp_path):
+    result = runner.invoke(app, ["init", "pinball", "--dir", str(tmp_path)])
+    assert result.exit_code == 0, result.stdout
+    assert (tmp_path / "configs" / "pinball.yaml").exists()
+    assert str(tmp_path / "configs" / "pinball.yaml") in result.stdout
