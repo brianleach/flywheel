@@ -6,7 +6,9 @@ requests 503. The site falls back to its own model for live traffic; shadow
 traffic is still captured for the next collect.
 """
 
+import hmac
 import json
+import os
 import signal
 import threading
 import time
@@ -21,6 +23,13 @@ from flywheel.sources import traffic_dir
 
 def make_capture(config: Config) -> ThreadingHTTPServer:
     require_loopback_bind(config.serve.host)
+    api_key = None
+    if config.serve.api_key_env:
+        api_key = os.environ.get(config.serve.api_key_env)
+        if not api_key:
+            raise RuntimeError(
+                f"serve.api_key_env names {config.serve.api_key_env}, which is not set"
+            )
     traffic = None
     if config.serve.log.enabled:
         traffic = TrafficLog(traffic_dir(config), config.serve.log.sink, config.data_policy)
@@ -36,11 +45,23 @@ def make_capture(config: Config) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(body)
 
+        def _authorized(self) -> bool:
+            if api_key is None:
+                return True
+            if hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {api_key}"):
+                return True
+            self._reply(401, b'{"error":"unauthorized"}')
+            return False
+
         def do_GET(self):
+            if not self._authorized():
+                return
             self._reply(503, b'{"error":"draining"}')
 
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if not self._authorized():
+                return
             if self.headers.get(PROBE_HEADER) == "1":
                 self._reply(503, b'{"error":"draining"}')
                 return
