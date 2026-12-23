@@ -6,13 +6,14 @@ requests 503. The site falls back to its own model for live traffic; shadow
 traffic is still captured for the next collect.
 """
 
+import contextlib
 import hmac
 import json
 import os
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from flywheel.config import Config
@@ -115,6 +116,22 @@ def stop_capture(servers: list[ThreadingHTTPServer]) -> None:
     for server in servers:
         server.shutdown()
         server.server_close()
+
+
+@contextlib.contextmanager
+def capturing(configs: Sequence[Config], log: Callable[[str], None]) -> Iterator[None]:
+    """Capture while the block runs. A proxy that cannot start is reported and
+    skipped: losing some traffic must not cost the night's training."""
+    servers = []
+    for config in configs:
+        try:
+            servers += start_capture([config], log)
+        except (OSError, RuntimeError) as e:
+            log(f"capture: {config.name} not captured: {e}")
+    try:
+        yield
+    finally:
+        stop_capture(servers)
 
 
 def run_capture(configs: list[Config], log: Callable[[str], None] = print) -> None:

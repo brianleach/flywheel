@@ -39,6 +39,10 @@ caps its share of the night. A model that fails is reported and the next
 one still runs; the exit code is non-zero if any failed. Put the model
 whose traffic matters most first.
 
+Add `--capture` to keep logging requests while the models train: a log-only
+proxy holds every config's serve port, as in a daytime drain, and steps aside
+for each model's closing serve check. Stop the model servers first.
+
 With `train.warm_start.min_new_rows` set, a model with too few new rows
 skips training and costs only its collect and label time, so a quiet model
 does not spend hours gating a candidate that a handful of rows cannot move.
