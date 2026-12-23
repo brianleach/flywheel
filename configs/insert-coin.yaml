@@ -83,6 +83,8 @@ serve:
     llama_cpp: ~/code/insert-coin/training/models/llama.cpp
     # Qwen3 with thinking off, as trained (chat_template_kwargs above).
     template: configs/templates/qwen3-no-think.tmpl
+    # The site leaves temperature and top_p out of its copies.
+    fill_sampling: true
     parameters:
       temperature: 0.6
       top_p: 0.95
