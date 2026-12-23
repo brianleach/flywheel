@@ -497,7 +497,7 @@ def serve():
     servers = []
 
     def start(*configs):
-        server = Server(0, Monitor(list(configs), []))
+        server = Server(0, Monitor(list(configs), []), None)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
         return server
@@ -529,6 +529,12 @@ def test_the_server_listens_on_loopback_only(config, serve):
 def test_every_other_method_is_refused(config, serve, method):
     response, _ = ask(serve(config), method)
     assert response.status == 405 and response.getheader("Allow") == "GET, HEAD"
+
+
+def test_there_is_no_login_unless_asked_for(config, serve):
+    server = serve(config)
+    assert ask(server, "POST", "/login")[0].status == 405
+    assert ask(server, path="/login")[0].status == ask(server, path="/jobs")[0].status == 404
 
 
 def test_head_has_no_body(config, serve):

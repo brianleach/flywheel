@@ -1,7 +1,7 @@
 # Contributing
 
 flywheel stays small: one loop, one config per model, SQLite for state, no
-queue, no database server. One local, read-only jobs page is allowed: no
+queue, no database server. One read-only jobs page is allowed: no
 actions, no framework. Open an issue before a change to that shape.
 
 ## Setup

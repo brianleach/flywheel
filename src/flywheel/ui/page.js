@@ -28,7 +28,9 @@ function update(page) {
 async function refresh() {
   if (document.hidden || !getSelection().isCollapsed) return;
   try {
-    const response = await fetch("/", { signal: AbortSignal.timeout(EVERY_MS * 3) });
+    const response = await fetch(location.pathname, { signal: AbortSignal.timeout(EVERY_MS * 3) });
+    /* The login ended. */
+    if (response.redirected) return location.assign(response.url);
     if (!response.ok) throw new Error(response.status);
     update(new DOMParser().parseFromString(await response.text(), "text/html"));
     lost.textContent = "";

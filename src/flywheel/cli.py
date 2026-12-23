@@ -1,5 +1,6 @@
 """The `flywheel` command."""
 
+import os
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -220,18 +221,30 @@ def ui(
         list[str] | None,
         typer.Option("--timer", help="systemd user timer that runs these configs, for Up next"),
     ] = None,
+    public_host: Annotated[
+        str | None,
+        typer.Option("--public-host", help="name a tunnel gives the page; needs --token-env"),
+    ] = None,
+    token_env: Annotated[
+        str | None,
+        typer.Option("--token-env", help="environment variable that holds the login token"),
+    ] = None,
 ) -> None:
-    """Show jobs and progress on a local, read-only page."""
+    """Show jobs and progress on a read-only page, local unless given a login."""
     from flywheel.ui.host import timer_unit
+    from flywheel.ui.login import Login
     from flywheel.ui.server import HOST, Server
     from flywheel.ui.snapshot import Monitor
 
+    if (public_host is None) != (token_env is None):
+        raise typer.BadParameter("--public-host and --token-env go together")
     try:
         monitor = Monitor(configs, [timer_unit(t) for t in timers or []])
+        login = Login(public_host, os.environ.get(token_env, "")) if public_host else None
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
     try:
-        server = Server(port, monitor)
+        server = Server(port, monitor, login)
     except OSError as e:
         typer.echo(f"cannot listen on {HOST}:{port}: {e.strerror}")
         raise typer.Exit(1) from e
