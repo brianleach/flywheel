@@ -14,6 +14,7 @@ import json
 import os
 import random
 import shutil
+import sqlite3
 
 from flywheel import preflight
 from flywheel.backends import Backend, get_backend
@@ -63,6 +64,23 @@ def split(ctx: Context, rows: list[dict]) -> tuple[list[dict], list[dict]]:
     return rows[n_valid:], rows[:n_valid]
 
 
+def labeled_keys(ctx: Context, dataset: str) -> set[str]:
+    path = ctx.registry.get_dataset(ctx.config.name, "labeled", dataset)["path"]
+    return {ctx.task.key(r) for r in load_version(path)}
+
+
+def last_attempt(ctx: Context, parent: str) -> sqlite3.Row | None:
+    """The newest succeeded run from `parent` with the current recipe."""
+    for run in ctx.registry.query(
+        "SELECT id, dataset FROM runs WHERE model=? AND status='succeeded' ORDER BY finished DESC",
+        (ctx.config.name,),
+    ):
+        # The id hashes the recipe and the parent, so it matches only if both do.
+        if run_id(ctx, run["dataset"], parent) == run["id"]:
+            return run
+    return None
+
+
 def warm_start_rows(ctx: Context, rows: list[dict]) -> tuple[list[dict], str | None, dict]:
     """The rows to train on, the run to start from (None: a fresh adapter), and counts."""
     cfg, reg, task = ctx.config, ctx.registry, ctx.task
@@ -78,8 +96,7 @@ def warm_start_rows(ctx: Context, rows: list[dict]) -> tuple[list[dict], str | N
             f"warm start from {champion} needs the same LoRA shape; {', '.join(changed)} "
             f"changed. Unset train.warm_start for a full retrain."
         )
-    seen_dataset = reg.get_dataset(cfg.name, "labeled", parent["dataset"])
-    seen = {task.key(r) for r in load_version(seen_dataset["path"])}
+    seen = labeled_keys(ctx, parent["dataset"])
     new = [r for r in rows if task.key(r) not in seen]
     old = sorted((r for r in rows if task.key(r) in seen), key=task.key)
     n_replay = min(len(old), round(cfg.train.warm_start.replay * len(new)))
@@ -128,6 +145,7 @@ def train(ctx: Context) -> dict:
     if leaked:
         raise EvalLeak(f"{len(leaked)} eval rows are in the training data; refusing to train")
 
+    labeled_rows = rows
     rows, parent, counts = warm_start_rows(ctx, rows)
     if parent is not None and counts["new_rows"] < cfg.train.warm_start.min_new_rows:
         ctx.log(
@@ -140,6 +158,19 @@ def train(ctx: Context) -> dict:
     if existing is not None and existing["status"] == "succeeded":
         ctx.log(f"train: {rid} already trained")
         return {"run": rid, "skipped": True}
+    # A run already started on this dataset is resumed, not made to wait again.
+    if parent is not None and existing is None:
+        attempt = last_attempt(ctx, parent)
+        if attempt is not None:
+            tried = labeled_keys(ctx, attempt["dataset"])
+            fresh = sum(task.key(r) not in tried for r in labeled_rows)
+            if fresh < cfg.train.warm_start.min_new_rows:
+                ctx.log(
+                    f"train: {fresh} rows have arrived since {attempt['id']}, the last run from "
+                    f"champion {parent}, waiting for {cfg.train.warm_start.min_new_rows}; "
+                    f"nothing to train"
+                )
+                return {"run": None, "skipped": True}
 
     if cfg.train.preflight:
         blocking, warnings = preflight.problems(cfg.root / "runs")

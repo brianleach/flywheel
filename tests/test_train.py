@@ -274,10 +274,12 @@ def champion_on(ctx):
 
 def add_labeled_rows(ctx, n):
     rows = load_version(ctx.registry.latest_dataset("smoke", "labeled")["path"])
-    for i in range(n):
+    for _ in range(n):
         rows.append(
             ctx.task.with_label(
-                ctx.task.normalize({"messages": [{"role": "user", "content": f"New {i}?"}]}),
+                ctx.task.normalize(
+                    {"messages": [{"role": "user", "content": f"New {len(rows)}?"}]}
+                ),
                 "An answer.",
                 "test",
             )
@@ -316,6 +318,99 @@ def test_warm_start_waits_for_min_new_rows(labeled, monkeypatch):
     assert train(labeled) == {"run": None, "skipped": True}
     labeled.config.train.warm_start = WarmStart()
     assert train(labeled)["run"] != first
+    assert len(backend.calls) == 2
+
+
+@pytest.fixture
+def attempted(labeled, monkeypatch):
+    """A champion, and one finished run from it on 5 new rows."""
+    backend = use(monkeypatch, FakeBackend())
+    champion = champion_on(labeled)
+    labeled.config.train.warm_start = WarmStart(min_new_rows=5)
+    add_labeled_rows(labeled, 5)
+    return labeled, backend, champion, train(labeled)["run"]
+
+
+def test_warm_start_waits_for_min_new_rows_since_the_last_attempt(attempted):
+    ctx, backend, champion, attempt = attempted
+    logs = []
+    ctx.log = logs.append
+    add_labeled_rows(ctx, 4)
+    assert train(ctx) == {"run": None, "skipped": True}
+    assert len(backend.calls) == 2
+    assert f"4 rows have arrived since {attempt}" in logs[-1]
+    assert f"champion {champion}, waiting for 5" in logs[-1]
+    add_labeled_rows(ctx, 1)
+    params = json.loads(ctx.registry.get_run(train(ctx)["run"])["params"])
+    assert params["new_rows"] == 10
+    add_labeled_rows(ctx, 4)
+    assert train(ctx) == {"run": None, "skipped": True}
+
+
+def test_a_finished_attempt_is_still_returned_for_the_gate(attempted):
+    ctx, backend, _, attempt = attempted
+    assert train(ctx) == {"run": attempt, "skipped": True}
+    assert len(backend.calls) == 2
+
+
+def test_a_failed_run_does_not_count_as_an_attempt(labeled, monkeypatch):
+    use(monkeypatch, FakeBackend())
+    champion_on(labeled)
+    labeled.config.train.warm_start = WarmStart(min_new_rows=5)
+    add_labeled_rows(labeled, 5)
+    use(monkeypatch, FakeBackend(fail=True))
+    with pytest.raises(RuntimeError, match="boom"):
+        train(labeled)
+    use(monkeypatch, FakeBackend())
+    add_labeled_rows(labeled, 1)
+    assert train(labeled)["run"] is not None
+
+
+def test_a_failed_run_is_retried_without_waiting(attempted, monkeypatch):
+    ctx, _, _, _ = attempted
+    ctx.config.train.warm_start.min_new_rows = 1
+    add_labeled_rows(ctx, 1)
+    use(monkeypatch, FakeBackend(fail=True))
+    with pytest.raises(RuntimeError, match="boom"):
+        train(ctx)
+    ctx.config.train.warm_start.min_new_rows = 5
+    use(monkeypatch, FakeBackend())
+    assert train(ctx)["run"] is not None
+
+
+@pytest.mark.parametrize("change", ["learning_rate", "replay"])
+def test_a_changed_recipe_trains_without_waiting(attempted, change):
+    ctx, backend, _, attempt = attempted
+    if change == "learning_rate":
+        ctx.config.train.hyperparameters.learning_rate = 1e-5
+    else:
+        ctx.config.train.warm_start.replay = 0.5
+    assert train(ctx)["run"] not in {None, attempt}
+    assert len(backend.calls) == 3
+
+
+def test_a_run_from_an_earlier_champion_does_not_count_as_an_attempt(attempted):
+    ctx, backend, champion, _ = attempted
+    ctx.registry.set_champion("smoke", "other")
+    source = ctx.registry.get_run(champion)
+    ctx.registry.upsert_run(
+        "other",
+        "smoke",
+        source["dataset"],
+        source["backend"],
+        "succeeded",
+        source["path"],
+        json.loads(source["params"]),
+    )
+    assert train(ctx)["run"] is not None
+    assert len(backend.calls) == 3
+
+
+def test_a_full_retrain_does_not_wait_for_rows_since_the_last_run(labeled, monkeypatch):
+    backend = use(monkeypatch, FakeBackend())
+    train(labeled)
+    add_labeled_rows(labeled, 1)
+    assert train(labeled)["run"] is not None
     assert len(backend.calls) == 2
 
 
