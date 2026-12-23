@@ -284,6 +284,44 @@ is a separate `flywheel run --stage <name>` call that exits non-zero on
 failure, and `flywheel status` and `flywheel scoreboard` print plain text. An
 orchestrator can run the stages one by one to retry or alert per stage.
 
+## Watching the jobs
+
+`flywheel ui -c configs/a.yaml -c configs/b.yaml` serves a read-only page at
+`http://127.0.0.1:8700/` (`--port` changes it). On Linux, name the timers that
+run these configs with `--timer` and the page shows when they next start.
+
+It is cheap enough to leave open during training. A refresh, every 5 seconds
+while the page is visible, runs `ps` once and a few small queries per model.
+It reads at most the last 64 KB of the current `train.log`, only when that
+file changed, and only the lines added to the traffic files since the last
+refresh. The timers are asked for once a minute.
+
+Time left is worked out from the steps the page has seen finish in this run
+and the run's last checkpoint, so it says "estimating" for the first few
+steps. Only training records its steps; the other stages show how long they
+have been running.
+
+To keep it running, an optional `flywheel-ui.service`:
+
+```ini
+[Unit]
+Description=flywheel: read-only jobs page
+
+[Service]
+ExecStart=%h/.local/bin/flywheel ui -c %h/code/flywheel/configs/a.yaml -c %h/code/other/configs/b.yaml --timer flywheel-night
+Nice=15
+Restart=on-failure
+# SIGTERM exits 143.
+SuccessExitStatus=143
+
+[Install]
+WantedBy=default.target
+```
+
+From another machine, forward the port over ssh with the same number on both
+ends (`ssh -L 8700:127.0.0.1:8700 <box>`): the page refuses any other host
+name or port.
+
 ## Watching it pay off
 
 `flywheel scoreboard -c configs/<model>.yaml` prints month-to-date train,

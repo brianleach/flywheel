@@ -213,6 +213,38 @@ def scoreboard(config: ConfigOpt) -> None:
 
 
 @app.command()
+def ui(
+    configs: Annotated[list[Path], typer.Option("--config", "-c")],
+    port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8700,
+    timers: Annotated[
+        list[str] | None,
+        typer.Option("--timer", help="systemd user timer that runs these configs, for Up next"),
+    ] = None,
+) -> None:
+    """Show jobs and progress on a local, read-only page."""
+    from flywheel.ui.host import timer_unit
+    from flywheel.ui.server import HOST, Server
+    from flywheel.ui.snapshot import Monitor
+
+    try:
+        monitor = Monitor(configs, [timer_unit(t) for t in timers or []])
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    try:
+        server = Server(port, monitor)
+    except OSError as e:
+        typer.echo(f"cannot listen on {HOST}:{port}: {e.strerror}")
+        raise typer.Exit(1) from e
+    typer.echo(f"ui: http://{HOST}:{port}/ (read-only, Ctrl-C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+@app.command()
 def replay(
     questions: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="JSONL rows")],
     config: ConfigOpt,
