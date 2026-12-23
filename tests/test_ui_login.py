@@ -112,6 +112,19 @@ def test_a_session_ends_and_cannot_be_made_up(clock):
     assert not gate.allows(cookie)
 
 
+@pytest.mark.parametrize("other", ['a={"x":1}', "a=b c", "a/b=1", "a[0]=1", "bare", "a=é"])
+def test_cookies_from_other_sites_do_not_end_the_session(other):
+    gate = Login(PUBLIC, TOKEN)
+    cookie = gate.cookie(True).split(";")[0]
+    assert gate.allows(f"{other}; {cookie}") and gate.allows(f"{cookie}; {other}")
+    assert gate.allows(f"{COOKIE}=stale.0; {cookie}")
+    assert not gate.allows(other)
+
+
+def test_spaces_around_a_pasted_token_are_ignored(server):
+    assert log_in(server, f"+{TOKEN}+").status == 303
+
+
 def test_wrong_tokens_pause_only_that_caller(server, clock):
     for _ in range(MAX_FAILURES):
         response = log_in(server, "wrong", CF_Connecting_IP="203.0.113.1")

@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import threading
 import time
-from http.cookies import CookieError, SimpleCookie
 
 COOKIE = "flywheel_ui"
 SESSION_S = 30 * 24 * 3600
@@ -40,14 +39,14 @@ class Login:
         return f"{value}; Max-Age={SESSION_S}" + ("; Secure" if secure else "")
 
     def allows(self, header: str) -> bool:
-        try:
-            morsel = SimpleCookie(header).get(COOKIE)
-        except CookieError:
-            return False
-        if morsel is None:
-            return False
-        expires, _, signature = morsel.value.partition(".")
-        return _equal(signature, self._signed(expires)) and int(expires) > time.time()
+        # Not SimpleCookie: it drops every cookie when another site on the same
+        # domain has set one it cannot read.
+        for pair in header.split(";"):
+            name, _, value = pair.strip().partition("=")
+            expires, _, signature = value.partition(".")
+            if name == COOKIE and _equal(signature, self._signed(expires)):
+                return int(expires) > time.time()
+        return False
 
     def attempt(self, caller: str, token: str) -> int:
         """The HTTP status of a login attempt: 303 let in, 401 wrong, 429 wait."""
