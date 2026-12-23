@@ -401,3 +401,11 @@ def test_mlx_starts_from_the_init_adapter_when_it_has_none_of_its_own(make_confi
     backend.train_command(tmp_path, 30, Path("/champ/adapters"))
     settings = yaml.safe_load((tmp_path / "mlx-lora.yaml").read_text())
     assert settings["resume_adapter_file"] == "/champ/adapters/adapters.safetensors"
+
+
+def test_fill_sampling_leaves_run_ids_unchanged(ctx, make_config):
+    ollama = {"llama_cpp": "llama.cpp", "parameters": {"temperature": 0.6}}
+    before = run_id(ctx, "d", None)
+    for extra in ({}, {"fill_sampling": True}):
+        ctx.config = make_config(**{"serve.ollama": {**ollama, **extra}})
+        assert run_id(ctx, "d", None) == before

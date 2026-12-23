@@ -84,6 +84,12 @@ What it takes:
   through the local ollama, which streams and is much faster than the
   builtin server. `serve.api_key_env: FLYWHEEL_SERVE_KEY` makes the proxy
   refuse requests without that bearer token.
+- **Sampling**: ollama's OpenAI endpoint uses temperature 1.0 and top_p 1.0
+  for a request that leaves them out, whatever `serve.ollama.parameters` puts
+  in the Modelfile (read in ollama 0.35.0, 0.35.1 and 0.40.25). The site's
+  shadow copies leave both out. `serve.ollama.fill_sampling: true` makes the
+  proxy add the configured values to such requests and log them. It is off
+  by default because it changes live answers.
 - **The proxy**: a request with `X-Flywheel-Shadow: 1` is answered 202 at
   once and generated afterwards, one at a time, then logged with
   `"shadow": true`. The site never waits on the box, and the tunnel's

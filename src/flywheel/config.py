@@ -205,6 +205,11 @@ class Ollama(Strict):
     otherwise prefer."""
     parameters: dict[str, str | int | float | list[str]] = {}
     """Modelfile PARAMETER lines (sampling, stop strings); a list repeats."""
+    fill_sampling: bool = False
+    """ollama's OpenAI endpoint uses temperature 1.0 and top_p 1.0 for a request
+    that leaves them out, whatever the Modelfile says. When true, the proxy
+    adds the ones set in `parameters` to such a request. A value the caller
+    sent is kept."""
 
 
 class Serve(Strict):
