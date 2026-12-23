@@ -185,6 +185,11 @@ is the real test. Licensed MIT.
   is qwen3:14b, a different size from its qwen3:8b teacher but the same
   family. The Insert Coin judge (gemma4:26b) has to load before its traffic
   set reaches 30 rows.
+- ollama's OpenAI endpoint ignores the Modelfile's temperature and top_p: a
+  request without them is sampled at 1.0 and 1.0, so Insert Coin's shadow
+  answers were not sampled at the configured 0.6 and 0.95.
+  `serve.ollama.fill_sampling` (2026-12-23, off by default) has the proxy add
+  them. Turn it on before comparing served answers with anything.
 - The public example ran end to end; both fine-tunes were worse than the
   base and were rejected (docs/example.md).
 

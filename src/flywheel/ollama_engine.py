@@ -17,6 +17,7 @@ import subprocess
 import httpx
 
 from flywheel.backends import WORKER, get_backend
+from flywheel.config import Ollama
 from flywheel.policy import require_allowed
 from flywheel.refs import adapter_for
 from flywheel.stages import Context
@@ -68,6 +69,15 @@ def modelfile_text(gguf, ol) -> str:
     if ol.template is not None:
         lines.append(f'TEMPLATE """{ol.template.read_text()}"""')
     return "\n".join(lines) + "\n"
+
+
+def sampling_defaults(ol: Ollama) -> dict:
+    """What the proxy adds to a request that leaves it out. Only temperature
+    and top_p: ollama's OpenAI endpoint replaces a missing one with 1.0, while
+    other Modelfile parameters (top_k, stop) still apply."""
+    if not ol.fill_sampling:
+        return {}
+    return {k: ol.parameters[k] for k in ("temperature", "top_p") if k in ol.parameters}
 
 
 def run(command: list[str], env: dict | None = None) -> None:

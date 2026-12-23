@@ -21,6 +21,7 @@ class Upstream(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.bodies.append(body)
         question = body["messages"][-1]["content"]
         self._json(
             {
@@ -42,11 +43,17 @@ class Upstream(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def upstream():
+def upstream_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    server.bodies = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
+    yield server
     server.shutdown()
+
+
+@pytest.fixture
+def upstream(upstream_server):
+    return f"http://127.0.0.1:{upstream_server.server_address[1]}"
 
 
 @pytest.fixture
@@ -137,8 +144,10 @@ def test_serve_refuses_beside_a_training_run(ctx, fake_server):
         serve(ctx, check=True)
 
 
-def proxy_url(upstream, log=None, api_key=None, shadow_queue=10):
-    proxy = make_proxy("127.0.0.1", 0, upstream, "m", log, lambda p, c: None, api_key, shadow_queue)
+def proxy_url(upstream, log=None, api_key=None, shadow_queue=10, defaults=None):
+    proxy = make_proxy(
+        "127.0.0.1", 0, upstream, "m", log, lambda p, c: None, api_key, shadow_queue, defaults
+    )
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     return proxy, f"http://127.0.0.1:{proxy.server_address[1]}/v1/chat/completions"
 
@@ -216,3 +225,69 @@ def test_proxy_lists_only_the_served_model(upstream):
     listing = httpx.get(url.replace("/chat/completions", "/models")).json()
     assert [m["id"] for m in listing["data"]] == ["m"]
     proxy.shutdown()
+
+
+SAMPLING = {"temperature": 0.6, "top_p": 0.95}
+
+
+def sampling(body):
+    return {k: body[k] for k in SAMPLING if k in body}
+
+
+def test_the_proxy_fills_in_sampling_a_request_leaves_out(upstream, upstream_server):
+    proxy, url = proxy_url(upstream, defaults=SAMPLING)
+    for sent in ({}, {"temperature": None}, {"temperature": 0.0}, {"temperature": 0.2, "top_p": 1}):
+        httpx.post(url, json={**QUESTION, **sent})
+    assert [sampling(b) for b in upstream_server.bodies] == [
+        SAMPLING,
+        SAMPLING,
+        {"temperature": 0.0, "top_p": 0.95},  # 0.0 is a choice, not a gap
+        {"temperature": 0.2, "top_p": 1},
+    ]
+    proxy.shutdown()
+
+
+def test_a_shadow_request_is_sampled_and_logged_with_the_defaults(ctx, upstream, upstream_server):
+    log = TrafficLog(traffic_dir(ctx.config), None, "local-only")
+    proxy, url = proxy_url(upstream, log, defaults=SAMPLING)
+    httpx.post(url, json=QUESTION, headers={SHADOW_HEADER: "1"})
+    for _ in range(50):
+        if list(traffic_dir(ctx.config).glob("*.jsonl")):
+            break
+        time.sleep(0.05)
+    record = next(read_jsonl(next(traffic_dir(ctx.config).glob("*.jsonl"))))
+    assert sampling(upstream_server.bodies[0]) == sampling(record["request"]) == SAMPLING
+    proxy.shutdown()
+
+
+def test_without_defaults_the_proxy_adds_no_sampling(upstream, upstream_server):
+    proxy, url = proxy_url(upstream)
+    httpx.post(url, json=QUESTION)
+    assert sampling(upstream_server.bodies[0]) == {}
+    proxy.shutdown()
+
+
+@pytest.mark.parametrize("fill", [False, True])
+def test_serve_passes_the_ollama_sampling_only_when_asked(
+    ctx, make_config, monkeypatch, upstream, upstream_server, fill
+):
+    class FakeOllama:
+        def __init__(self, *args):
+            self.url, self.model = upstream, "m"
+
+        def start(self):
+            return self
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(serve_module, "OllamaServer", FakeOllama)
+    ollama = {"llama_cpp": "llama.cpp", "parameters": {**SAMPLING, "top_k": 20}}
+    if fill:
+        ollama["fill_sampling"] = True
+    ctx.config = make_config(**{"serve.engine": "ollama", "serve.ollama": ollama})
+    ctx.config.serve.port = free_port()
+    serve(ctx, check=True)
+    body = upstream_server.bodies[0]
+    assert sampling(body) == (SAMPLING if fill else {})
+    assert "top_k" not in body  # the Modelfile's top_k still applies

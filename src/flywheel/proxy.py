@@ -72,10 +72,14 @@ def make_proxy(
     on_served: Callable[[int, int], None],
     api_key: str | None,
     shadow_queue: int,
+    defaults: dict | None = None,
 ) -> ThreadingHTTPServer:
     """A request with SHADOW_HEADER is answered 202 at once and generated
     later, one at a time: a shadow caller only wants the answer logged, and
-    must not wait out a slow local model (or a tunnel's idle timeout)."""
+    must not wait out a slow local model (or a tunnel's idle timeout).
+
+    `defaults` are added to a completion request that leaves them out or sends
+    null. They are logged with it, so the log shows how the answer was sampled."""
     require_loopback_bind(host)
     client = httpx.Client(base_url=upstream, timeout=None)
     shadow: queue.Queue = queue.Queue(maxsize=shadow_queue)
@@ -156,6 +160,9 @@ def make_proxy(
                 self._reply(400, b'{"error":"invalid_json"}')
                 return
             request["model"] = model_name
+            if self.path.endswith("/completions"):
+                missing = {k: v for k, v in (defaults or {}).items() if request.get(k) is None}
+                request.update(missing)
             started = time.time()
             if self.headers.get(SHADOW_HEADER) == "1":
                 try:

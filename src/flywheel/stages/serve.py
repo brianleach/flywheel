@@ -14,7 +14,7 @@ import httpx
 
 from flywheel import preflight
 from flywheel.backends import get_backend
-from flywheel.ollama_engine import OllamaServer
+from flywheel.ollama_engine import OllamaServer, sampling_defaults
 from flywheel.proxy import PROBE_HEADER, TrafficLog, make_proxy
 from flywheel.refs import adapter_for
 from flywheel.server import ModelServer
@@ -41,7 +41,9 @@ def serve(ctx: Context, check: bool = False, seconds: float | None = None) -> di
         api_key = os.environ.get(cfg.serve.api_key_env)
         if not api_key:
             raise RuntimeError(f"serve.api_key_env names {cfg.serve.api_key_env}, which is not set")
+    defaults = {}
     if cfg.serve.engine == "ollama":
+        defaults = sampling_defaults(cfg.serve.ollama)
         server = OllamaServer(ctx, ref)
         model_name = server.model
     else:
@@ -64,8 +66,10 @@ def serve(ctx: Context, check: bool = False, seconds: float | None = None) -> di
         def on_served(prompt_tokens, completion_tokens):
             reg.add_served(session, prompt_tokens, completion_tokens)
 
-        proxy = make_proxy(cfg.serve.host, cfg.serve.port, server.url, model_name,
-                           traffic, on_served, api_key, cfg.serve.shadow_queue)  # fmt: skip
+        proxy = make_proxy(
+            cfg.serve.host, cfg.serve.port, server.url, model_name,
+            traffic, on_served, api_key, cfg.serve.shadow_queue, defaults,
+        )  # fmt: skip
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
         url = f"http://{cfg.serve.host}:{cfg.serve.port}/v1"
         pidfile(ctx).parent.mkdir(parents=True, exist_ok=True)
