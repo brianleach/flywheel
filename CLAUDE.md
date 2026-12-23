@@ -69,9 +69,10 @@ uv run flywheel run --config configs/smoke.yaml --stage all
 - **Model servers bind to 127.0.0.1 only.**
 - **Every stage has unit tests.** Tests must not need a GPU, a model
   download or the network; mark those `slow`.
-- Keep it small: one local, read-only jobs page is allowed (no actions, no
-  framework), no queue, no database server. Prefer boring code
-  over frameworks. Ask before a change to the architecture.
+- Keep it small: one read-only jobs page is allowed (no actions, no
+  framework), no queue, no database server. It binds to 127.0.0.1, and a
+  public name for it needs its login. Prefer boring code over frameworks. Ask
+  before a change to the architecture.
 - Python 3.12, uv, Typer, Pydantic, pytest, ruff.
 - Check current docs for mlx-lm, PEFT and vLLM before using their CLI or API;
   they change often.

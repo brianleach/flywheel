@@ -322,6 +322,35 @@ From another machine, forward the port over ssh with the same number on both
 ends (`ssh -L 8700:127.0.0.1:8700 <box>`): the page refuses any other host
 name or port.
 
+### On a public name
+
+`--public-host flywheel.example.com --token-env FLYWHEEL_UI_TOKEN` lets a
+tunnel serve the page. `/` becomes a short public page about flywheel, and the
+jobs move to `/jobs` behind a login that takes the token. It does not start
+unless that variable holds at least 32 characters. The server still binds to
+127.0.0.1, and reaching it by a loopback name needs the token too.
+
+```bash
+(umask 077 && echo "FLYWHEEL_UI_TOKEN=$(openssl rand -hex 24)" > ~/.config/flywheel/ui.env)
+```
+
+Add `EnvironmentFile=%h/.config/flywheel/ui.env` and the two options to the
+unit. A login lasts 30 days; a new token ends every session. Five wrong tokens
+from one address pause it for ten minutes.
+
+A Cloudflare tunnel can share the name with a serve proxy that has
+`serve.api_key_env` set. The first rule that matches wins:
+
+```yaml
+ingress:
+  - hostname: flywheel.example.com
+    path: ^/v1/
+    service: http://127.0.0.1:8200
+  - hostname: flywheel.example.com
+    service: http://127.0.0.1:8700
+  - service: http_status:404
+```
+
 ## Watching it pay off
 
 `flywheel scoreboard -c configs/<model>.yaml` prints month-to-date train,

@@ -158,7 +158,8 @@ uv run flywheel ui --config configs/smoke.yaml           # jobs page at http://1
 it is, past runs, gate results, anything waiting for approval, and how much
 real use has been logged. It binds to 127.0.0.1, only reads, and shows counts,
 names, scores and times, never a prompt or an answer. `--timer <name>` adds
-the next start of a systemd user timer (`docs/scheduling.md`).
+the next start of a systemd user timer. `--public-host` and `--token-env` put
+it behind a login for use with a tunnel (`docs/scheduling.md`).
 
 To run a config that lives in another repo, or from a systemd unit with no
 `WorkingDirectory`, install the command once with
