@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         # Behind a tunnel every connection comes from this machine; the edge
         # names the real caller. It only decides whose attempts are counted.
         caller = self.headers.get("CF-Connecting-IP", self.client_address[0])
-        status = login.attempt(caller, form.get("token", [""])[0])
+        status = login.attempt(caller, form.get("token", [""])[0].strip())
         if status == 303:
             secure = self.headers["Host"] == login.public_host
             extra = {"Location": "/jobs", "Set-Cookie": login.cookie(secure)}
