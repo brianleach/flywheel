@@ -98,8 +98,9 @@ class WarmStart(Strict):
     """Earlier rows replayed per new row, so the new rows do not wash out
     what the champion already knew."""
     min_new_rows: int = Field(1, ge=1)
-    """Train waits for this many rows the champion has not seen: a handful
-    rarely moves the gate, and every gate costs hours of eval."""
+    """Train waits for this many rows the champion has not seen, and for this
+    many again after each finished run from the same champion with the same
+    recipe: a handful rarely moves the gate, and every gate costs hours of eval."""
 
 
 class Train(Strict):

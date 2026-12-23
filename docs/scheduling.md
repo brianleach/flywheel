@@ -42,6 +42,9 @@ whose traffic matters most first.
 With `train.warm_start.min_new_rows` set, a model with too few new rows
 skips training and costs only its collect and label time, so a quiet model
 does not spend hours gating a candidate that a handful of rows cannot move.
+Rows count from the champion, and again from the last finished run started
+from it, so a rejected candidate is not followed by another on nearly the same
+data. Changing the recipe, such as the learning rate, skips that second wait.
 
 ## A config outside the flywheel checkout
 
@@ -152,8 +155,9 @@ Persistent=false
 WantedBy=timers.target
 ```
 
-A model with fewer than `min_new_rows` new rows trains nothing, so most
-day ticks return quickly. The capture proxy keeps logging requests while a
+A model with fewer than `min_new_rows` new rows since its champion, or since
+the last run from that champion, trains nothing, so most day ticks return
+quickly. The capture proxy keeps logging requests while a
 drain runs, so traffic is not lost just because the model server is stopped.
 Enable with `systemctl --user enable --now flywheel-drain.timer`.
 
