@@ -1,9 +1,11 @@
 """Stage order for `flywheel run` and the daytime drain."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from flywheel.activity import traffic_recent
+from flywheel.capture import capturing
+from flywheel.config import Config
 from flywheel.stages import Context
 from flywheel.stages.collect import collect
 from flywheel.stages.gate import gate
@@ -14,17 +16,24 @@ from flywheel.stages.train import train
 ORDER = ["collect", "label", "train", "gate", "serve"]
 
 
-def run_stages(ctx: Context, stage: str, serve_seconds: float | None = None) -> None:
+def run_stages(
+    ctx: Context,
+    stage: str,
+    serve_seconds: float | None = None,
+    capture: Sequence[Config] = (),
+) -> None:
     if stage != "all":
         if stage == "serve":
             serve(ctx, seconds=serve_seconds)
         else:
             {"collect": collect, "label": label, "train": train, "gate": gate}[stage](ctx)
         return
-    collect(ctx)
-    label(ctx)
-    train(ctx)
-    gate(ctx)
+    # The serve check binds the port the capture proxy holds, so capture ends first.
+    with capturing(capture, ctx.log):
+        collect(ctx)
+        label(ctx)
+        train(ctx)
+        gate(ctx)
     # Inside `all`, serve only proves the champion answers through the proxy;
     # day serving is `--stage serve`.
     serve(ctx, check=True)

@@ -3,7 +3,8 @@ import socket
 import httpx
 import pytest
 
-from flywheel.capture import start_capture, stop_capture
+from flywheel import pipeline
+from flywheel.capture import capturing, start_capture, stop_capture
 from flywheel.datasets import read_jsonl
 from flywheel.proxy import PROBE_HEADER, SHADOW_HEADER
 from flywheel.sources import traffic_dir
@@ -74,3 +75,50 @@ def test_capture_refuses_to_start_when_its_key_variable_is_unset(ctx, monkeypatc
     monkeypatch.delenv("FLYWHEEL_TEST_KEY", raising=False)
     with pytest.raises(RuntimeError, match="FLYWHEEL_TEST_KEY"):
         start_capture([ctx.config], log=lambda _: None)
+
+
+def is_open(port: int) -> bool:
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+@pytest.mark.parametrize("train_fails", [False, True])
+def test_a_run_captures_while_it_trains_and_frees_the_ports_after(ctx, monkeypatch, train_fails):
+    other = ctx.config.model_copy(deep=True)
+    ctx.config.serve.port, other.serve.port = ports = free_port(), free_port()
+    seen = {}
+
+    def stage(name):
+        def run(ctx, **kwargs):
+            seen[name] = [is_open(port) for port in ports]
+            if name == "train" and train_fails:
+                raise RuntimeError("boom")
+
+        return run
+
+    for name in pipeline.ORDER:
+        monkeypatch.setattr(pipeline, name, stage(name))
+    if train_fails:
+        with pytest.raises(RuntimeError, match="boom"):
+            pipeline.run_stages(ctx, "all", capture=[ctx.config, other])
+    else:
+        pipeline.run_stages(ctx, "all", capture=[ctx.config, other])
+        assert seen["gate"] == [True, True] and seen["serve"] == [False, False]
+    assert seen["collect"] == seen["train"] == [True, True]
+    assert not any(is_open(port) for port in ports)
+
+
+def test_a_port_that_is_taken_costs_only_its_own_capture(ctx):
+    other = ctx.config.model_copy(deep=True)
+    ctx.config.serve.port, other.serve.port = free_port(), free_port()
+    lines = []
+    with start_blocker(ctx.config.serve.port), capturing([ctx.config, other], lines.append):
+        assert is_open(other.serve.port)
+    assert any("not captured" in line for line in lines)
+
+
+def start_blocker(port: int) -> socket.socket:
+    blocker = socket.socket()
+    blocker.bind(("127.0.0.1", port))
+    blocker.listen()
+    return blocker

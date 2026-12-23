@@ -53,16 +53,28 @@ def run(
 @app.command()
 def night(
     configs: Annotated[list[Path], typer.Option("--config", "-c", exists=True, dir_okay=False)],
+    capture: Annotated[
+        bool,
+        typer.Option("--capture", help="Log requests on every config's serve port meanwhile"),
+    ] = False,
 ) -> None:
     """Run every stage for each config in order, one GPU job at a time. A
     failing model does not stop the ones after it; the exit code reports it."""
     from flywheel.pipeline import run_stages
 
     failed = []
+    contexts = {}
     for config in configs:
+        try:
+            contexts[config] = _context(config)
+        except Exception as e:
+            typer.echo(f"night: {config} failed: {e!r}")
+            failed.append(config)
+    captured = [ctx.config for ctx in contexts.values()] if capture else []
+    for config, ctx in contexts.items():
         typer.echo(f"night: {config}")
         try:
-            run_stages(_context(config), "all")
+            run_stages(ctx, "all", capture=captured)
         except Exception as e:
             typer.echo(f"night: {config} failed: {e!r}")
             failed.append(config)
