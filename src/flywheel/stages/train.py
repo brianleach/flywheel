@@ -81,6 +81,24 @@ def last_attempt(ctx: Context, parent: str) -> sqlite3.Row | None:
     return None
 
 
+def rejections_in_a_row(ctx: Context, parent: str | None) -> int:
+    """How many of the newest candidates the current champion has turned down,
+    counting only runs with the current recipe."""
+    reg, name = ctx.registry, ctx.config.name
+    champion = reg.champion(name)
+    count = 0
+    for d in reversed(reg.decisions(name)):
+        run = reg.get_run(d["run"])
+        if d["champion"] != champion or run is None:
+            continue
+        if run_id(ctx, run["dataset"], parent) != run["id"]:
+            continue
+        if d["action"] != "rejected":
+            break
+        count += 1
+    return count
+
+
 def warm_start_rows(ctx: Context, rows: list[dict]) -> tuple[list[dict], str | None, dict]:
     """The rows to train on, the run to start from (None: a fresh adapter), and counts."""
     cfg, reg, task = ctx.config, ctx.registry, ctx.task
@@ -158,6 +176,14 @@ def train(ctx: Context) -> dict:
     if existing is not None and existing["status"] == "succeeded":
         ctx.log(f"train: {rid} already trained")
         return {"run": rid, "skipped": True}
+    if existing is None:
+        rejected = rejections_in_a_row(ctx, parent)
+        if rejected >= cfg.gate.max_rejections:
+            ctx.log(
+                f"train: paused: the gate rejected the last {rejected} candidates with this "
+                f"recipe. Change the recipe, or raise gate.max_rejections to keep trying"
+            )
+            return {"run": None, "skipped": True, "paused_after": rejected}
     # A run already started on this dataset is resumed, not made to wait again.
     if parent is not None and existing is None:
         attempt = last_attempt(ctx, parent)

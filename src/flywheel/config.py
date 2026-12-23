@@ -179,6 +179,9 @@ class TrafficEval(Strict):
 class Gate(Strict):
     margin: float = 0.01
     """Candidate must beat the champion by at least this much (absolute)."""
+    max_rejections: int = Field(3, ge=1)
+    """Train pauses after this many rejections in a row by the same champion with
+    the same recipe. A new recipe, a new champion or a higher number resumes it."""
 
 
 class TrafficLog(Strict):

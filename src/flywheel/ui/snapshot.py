@@ -327,6 +327,8 @@ class ModelReader:
         ok = row["status"] == "succeeded"
         if row["status"] == "running":
             result = "Stopped without finishing"
+        elif rejected := details.get("paused_after"):
+            result = f"Paused: the last {rejected} candidates were rejected"
         elif ok:
             nothing = details.get("skipped") or details.get("repeat")
             result = (
