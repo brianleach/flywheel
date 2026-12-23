@@ -629,3 +629,9 @@ def test_a_sink_elsewhere_is_not_counted_as_zero(make_config):
     cfg = make_config(**{"serve.log": {"enabled": False}})
     Registry(cfg.db_path)
     assert "not logged on this machine" in show(cfg.root / "configs" / "smoke.yaml")
+
+
+def test_a_paused_model_says_why(ctx, config):
+    details = {"run": None, "skipped": True, "paused_after": 3}
+    stage(ctx.registry, "train", NOW - 60, NOW - 59, "succeeded", details)
+    assert "Paused: the last 3 candidates were rejected" in text(show(config))

@@ -46,6 +46,11 @@ Rows count from the champion, and again from the last finished run started
 from it, so a rejected candidate is not followed by another on nearly the same
 data. Changing the recipe, such as the learning rate, skips that second wait.
 
+After `gate.max_rejections` rejections in a row (3 unless set) by the same
+champion with the same recipe, training pauses, however much data arrives. The
+log and the jobs page say so. A new recipe, a new champion or a higher limit
+starts it again.
+
 ## A config outside the flywheel checkout
 
 Install the command once so a timer does not need the checkout as its working

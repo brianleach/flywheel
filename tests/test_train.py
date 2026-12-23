@@ -414,6 +414,69 @@ def test_a_full_retrain_does_not_wait_for_rows_since_the_last_run(labeled, monke
     assert len(backend.calls) == 2
 
 
+@pytest.fixture(params=["warm start", "full retrain"])
+def rejected(request, labeled, monkeypatch):
+    """A champion that has just turned down two candidates in a row."""
+    backend = use(monkeypatch, FakeBackend())
+    champion = champion_on(labeled)
+    if request.param == "warm start":
+        labeled.config.train.warm_start = WarmStart()
+    labeled.config.gate.max_rejections = 2
+    for _ in range(2):
+        decide(labeled, champion, "rejected")
+    add_labeled_rows(labeled, 1)
+    return labeled, backend, champion
+
+
+def decide(ctx, champion, action):
+    add_labeled_rows(ctx, 1)
+    run = train(ctx)["run"]
+    ctx.registry.record_decision("smoke", run, champion, 0.1, 0.2, 0.01, False, action)
+
+
+def test_training_pauses_after_repeated_rejections(rejected):
+    ctx, backend, _ = rejected
+    logs = []
+    ctx.log = logs.append
+    assert train(ctx) == {"run": None, "skipped": True, "paused_after": 2}
+    assert len(backend.calls) == 3
+    assert "rejected the last 2 candidates" in logs[-1]
+
+
+@pytest.mark.parametrize("change", ["recipe", "champion", "limit"])
+def test_a_change_resumes_paused_training(rejected, change):
+    ctx, backend, champion = rejected
+    if change == "recipe":
+        ctx.config.train.hyperparameters.learning_rate = 1e-5
+    elif change == "champion":
+        ctx.registry.set_champion("smoke", ctx.registry.decisions("smoke")[-1]["run"])
+    else:
+        ctx.config.gate.max_rejections = 3
+    assert train(ctx)["run"] is not None
+    assert len(backend.calls) == 4
+
+
+def test_a_passing_candidate_restarts_the_count(rejected):
+    ctx, _, champion = rejected
+    ctx.config.gate.max_rejections = 3
+    decide(ctx, champion, "pending_approval")
+    decide(ctx, champion, "rejected")
+    ctx.config.gate.max_rejections = 2
+    add_labeled_rows(ctx, 1)
+    assert train(ctx)["run"] is not None
+
+
+def test_an_interrupted_run_is_resumed_while_training_is_paused(rejected, monkeypatch):
+    ctx, _, _ = rejected
+    ctx.config.gate.max_rejections = 3
+    use(monkeypatch, FakeBackend(fail=True))
+    with pytest.raises(RuntimeError, match="boom"):
+        train(ctx)
+    ctx.config.gate.max_rejections = 2
+    use(monkeypatch, FakeBackend())
+    assert train(ctx)["run"] is not None
+
+
 def test_min_new_rows_leaves_run_ids_unchanged(labeled):
     from flywheel.stages.train import run_id
 
