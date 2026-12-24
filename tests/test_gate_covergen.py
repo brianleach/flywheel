@@ -10,6 +10,12 @@ from flywheel.stages import gate as gate_module
 
 def test_generate_refuses_while_a_model_server_is_running(ctx, monkeypatch):
     evals = gate_module.load_eval(ctx.config, ctx.task)
+
+    def refuse(*args):
+        raise AssertionError("no model server should start")
+
+    monkeypatch.setattr(gate_module, "get_backend", lambda cfg: "backend")
+    monkeypatch.setattr(gate_module, "ModelServer", refuse)
     monkeypatch.setattr(gate_module.preflight, "running_servers", lambda runs: ["smoke-aaa"])
     with pytest.raises(RuntimeError, match=r"stop the running model server first \(smoke-aaa\)"):
         gate_module.generate(ctx, BASE, evals)

@@ -1,6 +1,7 @@
 """Spec for the proxy's handling of a malformed POST body."""
 
 import http.client
+import http.server
 import json
 import threading
 

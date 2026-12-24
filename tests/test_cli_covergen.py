@@ -62,7 +62,7 @@ def test_status_prints_champion_recent_runs_and_last_five_decisions(tmp_path, mo
 
         def decisions(self, name):
             return [
-                {"run": f"000{i}", "champion": "0001", "action": "approve"} for i in range(1, 7)
+                {"run": f"000{i}", "champion": "0001", "action": "approved"} for i in range(1, 7)
             ]
 
     class FakeConfig:
@@ -85,11 +85,11 @@ def test_status_prints_champion_recent_runs_and_last_five_decisions(tmp_path, mo
         "champion: m-0003",
         "run 0003  gated  dataset ds-7",
         "run 0002  failed  dataset ds-6",
-        "gate 0002 vs 0001: approve",
-        "gate 0003 vs 0001: approve",
-        "gate 0004 vs 0001: approve",
-        "gate 0005 vs 0001: approve",
-        "gate 0006 vs 0001: approve",
+        "gate 0002 vs 0001: approved",
+        "gate 0003 vs 0001: approved",
+        "gate 0004 vs 0001: approved",
+        "gate 0005 vs 0001: approved",
+        "gate 0006 vs 0001: approved",
     ]
     assert queries == [("SELECT * FROM runs WHERE model=? ORDER BY created DESC LIMIT 5", ("m",))]
 

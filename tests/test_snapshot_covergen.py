@@ -16,10 +16,11 @@ def test_running_serve_names_the_newest_open_session(tmp_path, make_config):
     con.executemany(
         "INSERT INTO serve_sessions (model, ref, started, ended) VALUES (?, ?, ?, ?)",
         [
-            (cfg.name, "closed", 100.0, 150.0),
             (cfg.name, "earlier", 90.0, None),
-            (cfg.name, "current", 100.0, None),
+            (cfg.name, "older", 100.0, None),
+            (cfg.name, "current", 105.0, None),
             ("other-model", "theirs", 110.0, None),
+            (cfg.name, "closed", 120.0, 150.0),
         ],
     )
     con.commit()
