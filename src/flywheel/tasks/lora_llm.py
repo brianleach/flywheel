@@ -86,7 +86,11 @@ class LoraLLM(Task):
         return {"messages": self._prompt(row)}
 
     def training_example(self, row: dict) -> dict:
-        return {"messages": row["messages"]}
+        example = {"messages": row["messages"]}
+        weight = (row.get("meta") or {}).get("weight")
+        if weight is not None:
+            example["weight"] = weight
+        return example
 
     def score(self, prediction: str, reference: str, metric: str) -> float:
         if metric == "exact":

@@ -128,7 +128,10 @@ def prepare(tokenizer, path, max_len, template_kwargs):
         if len(prompt_ids) + len(answer_ids) > max_len:
             skipped += 1
             continue
-        examples.append((prompt_ids + answer_ids, len(answer_ids)))
+        weight = float(row.get("weight", 1.0))
+        if weight <= 0:
+            raise ValueError(f"weight must be positive in {path}")
+        examples.append((prompt_ids + answer_ids, len(answer_ids), weight))
     return examples, skipped
 
 
@@ -210,9 +213,10 @@ def train(spec):
     started, loss = time.time(), float("nan")
     for step in range(done + 1, steps + 1):
         loss = 0.0
-        for _ in range(accum):
-            ids, n_answer = next(rows)
-            micro = answer_loss(model, ids, n_answer) / accum
+        batch = [next(rows) for _ in range(accum)]
+        total_weight = sum(weight for _, _, weight in batch)
+        for ids, n_answer, weight in batch:
+            micro = answer_loss(model, ids, n_answer) * (weight / total_weight)
             micro.backward()
             loss += micro.item()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -236,7 +240,7 @@ def train(spec):
     if valid_rows:
         total, tokens = 0.0, 0
         with torch.no_grad():
-            for ids, n_answer in valid_rows:
+            for ids, n_answer, _weight in valid_rows:
                 total += answer_loss(model, ids, n_answer, reduction="sum").item()
                 tokens += n_answer
         valid_loss = total / tokens

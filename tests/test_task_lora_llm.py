@@ -63,3 +63,22 @@ def test_token_f1():
     assert token_f1("snow is white", "snow is white") == 1.0
     assert 0 < token_f1("snow is very white", "snow is white") < 1
     assert token_f1("", "x") == 0.0
+
+
+def test_training_example_carries_sample_weight():
+    row = task.normalize(
+        {
+            "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}],
+            "weight": 5.0,
+        }
+    )
+    assert task.training_example(row) == {
+        "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}],
+        "weight": 5.0,
+    }
+    plain = task.normalize(
+        {"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]}
+    )
+    assert task.training_example(plain) == {
+        "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+    }
