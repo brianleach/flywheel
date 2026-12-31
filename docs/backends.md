@@ -11,6 +11,43 @@ and a stage hands the GPU back when it exits.
 | `cuda` | NVIDIA: DGX Spark (aarch64, CUDA 13) or a rented GPU | the same PEFT code as `torch` | the same server; `engine: vllm` raises NotImplementedError | Skeleton: not run on NVIDIA yet |
 | `mlx` | Apple silicon | `mlx_lm lora` with a generated YAML config, LoRA or QLoRA | `mlx_lm server --adapter-path` | Written against mlx-lm 0.32.2's source; not run on a Mac yet |
 
+## Row weights
+
+A row with `meta.weight` counts that many times in training. A row without
+one counts once.
+
+```json
+{"messages": [...], "meta": {"weight": 12}}
+```
+
+- **`torch` and `cuda`:** each row's loss is multiplied by its weight over
+  the mean weight of the training set, so a row of weight 12 pulls 12 times
+  as hard as a row of weight 1 whatever `batch_size` and `grad_accum` are, and
+  the average step stays the size of an unweighted one. Weights must be above
+  0. The gradient clipping limit scales with the weight in the step. AdamW
+  still adapts its step size to recent gradients, so treat a weight as pull on
+  the gradient, not as an exact copy count. The logged training loss is
+  weighted; the validation loss is not.
+- **`mlx`:** weighted rows are refused, because `mlx_lm lora` has no per-row
+  weight. Remove the weights or train on `torch`.
+
+**Weighted runs made before 2026-12-31 used weaker weights than configured.**
+The trainer divided by the weights of each step's own rows, so weights did
+nothing with `batch_size` x `grad_accum` of 1 and were diluted at other sizes.
+For one row of weight 12 among 63 of weight 1:
+
+| `batch_size` x `grad_accum` | Pull before | Pull now |
+|---|---|---|
+| 1 | 1.0 | 12.0 |
+| 4 | 3.3 | 12.0 |
+| 16 | 7.9 | 12.0 |
+| 64 (the whole set) | 12.0 | 12.0 |
+
+Runs without weights are unaffected. A finished run keeps its id, so the train
+stage calls it already trained: change `hyperparameters.seed` to train it again
+with the full weights. Do the same for a weighted run that was interrupted
+before the fix, or it finishes with a mix of both.
+
 ## torch (ROCm)
 
 The torch worker is plain PyTorch, so ROCm needs no special code: ROCm torch

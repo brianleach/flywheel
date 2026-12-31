@@ -158,6 +158,15 @@ class MlxBackend(Backend):
 
     name = "mlx"
 
+    def train(self, run_dir: Path, steps: int, init_adapter: Path | None, log) -> dict:
+        with open(run_dir / "data" / "train.jsonl") as f:
+            if any(json.loads(line).get("weight", 1) != 1 for line in f):
+                raise BackendError(
+                    "the mlx backend cannot apply row weights and would train every row equally. "
+                    "Remove meta.weight from the data, or train on the torch backend."
+                )
+        return super().train(run_dir, steps, init_adapter, log)
+
     def train_command(self, run_dir: Path, steps: int, init_adapter: Path | None) -> list[str]:
         import yaml
 
