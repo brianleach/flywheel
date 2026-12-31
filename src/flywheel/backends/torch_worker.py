@@ -174,6 +174,9 @@ def train(spec):
         ),
     )
     accum = hp["batch_size"] * hp["grad_accum"]
+    # Fixed over the training set: dividing by each batch's own weights would
+    # cancel them, completely when a step holds one row.
+    mean_weight = sum(weight for _, _, weight in train_rows) / len(train_rows)
     steps = hp["max_steps"] or math.ceil(len(train_rows) * hp["epochs"] / accum)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=hp["learning_rate"], weight_decay=0.0)
@@ -214,12 +217,14 @@ def train(spec):
     for step in range(done + 1, steps + 1):
         loss = 0.0
         batch = [next(rows) for _ in range(accum)]
-        total_weight = sum(weight for _, _, weight in batch)
-        for ids, n_answer, weight in batch:
-            micro = answer_loss(model, ids, n_answer) * (weight / total_weight)
+        scales = [weight / (mean_weight * accum) for _, _, weight in batch]
+        for (ids, n_answer, _weight), scale in zip(batch, scales, strict=True):
+            micro = answer_loss(model, ids, n_answer) * scale
             micro.backward()
             loss += micro.item()
-        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        # The limit follows the step's weight (1.0 without weights), or clipping
+        # would shrink a heavy step back to the size of a light one.
+        torch.nn.utils.clip_grad_norm_(params, sum(scales))
         optimizer.step()
         scheduler.step()
         optimizer.zero_grad(set_to_none=True)

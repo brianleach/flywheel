@@ -6,9 +6,9 @@ import pytest
 import yaml
 
 from flywheel import preflight
-from flywheel.backends import MlxBackend, TorchBackend
+from flywheel.backends import Backend, BackendError, MlxBackend, TorchBackend
 from flywheel.config import WarmStart
-from flywheel.datasets import load_version, save_version
+from flywheel.datasets import load_version, save_version, write_jsonl
 from flywheel.stages import train as train_module
 from flywheel.stages.collect import collect
 from flywheel.stages.label import label
@@ -205,6 +205,7 @@ def test_backend_train_times_backends_that_do_not(make_config, tmp_path, monkeyp
         "train_command",
         lambda *a: ["python3", "-c", "print('    1    0.5 ↓    9    0.1k')"],
     )
+    write_jsonl(tmp_path / "data" / "train.jsonl", [{"messages": []}])
     lines = []
     metrics = backend.train(tmp_path, 1, None, lines.append)
     assert metrics["final_train_loss"] == 0.5
@@ -559,6 +560,21 @@ def test_mlx_starts_from_the_init_adapter_when_it_has_none_of_its_own(make_confi
     backend.train_command(tmp_path, 30, Path("/champ/adapters"))
     settings = yaml.safe_load((tmp_path / "mlx-lora.yaml").read_text())
     assert settings["resume_adapter_file"] == "/champ/adapters/adapters.safetensors"
+
+
+def test_mlx_refuses_weighted_rows(make_config, tmp_path, monkeypatch):
+    monkeypatch.setattr(Backend, "train", lambda *args: pytest.fail("trained without the weights"))
+    backend = MlxBackend(make_config(**{"train.backend": "mlx"}))
+    write_jsonl(tmp_path / "data" / "train.jsonl", [{"messages": []}, {"weight": 12}])
+    with pytest.raises(BackendError, match="mlx backend cannot apply row weights"):
+        backend.train(tmp_path, 30, None, print)
+
+
+def test_mlx_trains_rows_without_weights(make_config, tmp_path, monkeypatch):
+    monkeypatch.setattr(Backend, "train", lambda *args: {"steps": 30})
+    backend = MlxBackend(make_config(**{"train.backend": "mlx"}))
+    write_jsonl(tmp_path / "data" / "train.jsonl", [{"messages": []}, {"weight": 1.0}])
+    assert backend.train(tmp_path, 30, None, print) == {"steps": 30}
 
 
 def test_fill_sampling_leaves_run_ids_unchanged(ctx, make_config):
