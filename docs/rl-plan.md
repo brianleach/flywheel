@@ -59,6 +59,24 @@ rows, score more:
 change.** The last shortcut finds the missing kind without reading anything, so
 read the score for each kind too.
 
+**Result, 2027-01-02.** One supervised pass on Qwen3-0.6B, 338 steps in 71
+minutes on the Framework Desktop, peak 6.4 GiB. It scored 0.773 against 0.500
+for the base, delta +0.273 with a 95% interval of [+0.210, +0.340], and passed
+the gate. It has not been promoted.
+
+| Kind | Base | Source file shortcut | Shortcuts combined | Trained |
+|---|---|---|---|---|
+| good | 150 of 150 | 142 | 115 | 129 |
+| swapped | 0 of 50 | 5 | 41 | 38 |
+| extra | 0 of 50 | 2 | 14 | 31 |
+| missing | 0 of 50 | 50 | 37 | 34 |
+| **Score** | 0.500 | 0.663 | 0.690 | **0.773** |
+
+"Shortcuts combined" is a logistic regression on the three shortcuts above and
+the lengths of the description and the diff, fitted on the training rows. The
+model beats it by 0.083, with a 95% interval of [+0.020, +0.150]: a modest gain,
+mostly on the extra kind. It still calls 47 of the 150 damaged changes `merge`.
+
 An earlier run on this repository alone, 181 training and 50 held-out rows,
 scored 0.54 against 0.50 for the base and was rejected. That led to the larger
 set.
@@ -157,6 +175,8 @@ a quick test of the RL code. It is not a target.
 - The data and `configs/change-check.yaml`. Built 2027-01-01; collect and label
   run on it.
 - The base model's score, then one supervised run as the thing RL has to beat.
+  Done 2027-01-02: 0.773 against 0.500, in the section on the first target.
+- Still open: `rl-signal` on the larger set. It has run only on the earlier one.
 - `flywheel rl-signal`. Built 2027-01-01 and run that day on the 0.6B and 4B
   base models, with the earlier and smaller set. Both fail it with and without `--reason`: they call nearly
   every change `merge`, so RL has little to start from. `--reason` asks for a
