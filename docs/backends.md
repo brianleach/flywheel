@@ -53,9 +53,9 @@ before the fix, or it finishes with a mix of both.
 The torch worker is plain PyTorch, so ROCm needs no special code: ROCm torch
 answers to `torch.cuda`. Point `train.python` at a venv holding a ROCm torch
 build for the GPU plus `transformers`, `peft`, `accelerate` and
-`safetensors` (the `torch` extra lists them). On the Framework Desktop that
-is `~/venvs/lora-rocm72` (torch 2.11 for ROCm 7.2, transformers 5.23,
-peft 0.21).
+`safetensors` (the `torch` extra lists them), such as `~/venvs/torch`. The
+Framework Desktop runs torch 2.11 for ROCm 7.2, transformers 5.23 and
+peft 0.21.
 
 QLoRA is refused: bitsandbytes on gfx1151 is unproven.
 
