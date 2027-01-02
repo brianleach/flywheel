@@ -175,6 +175,13 @@ venv and the model cache already existed; the first run on another machine
 is the real test. Licensed MIT.
 **Write-up artifact:** the quickstart.
 
+## Reinforcement learning
+
+Planned separately, as R1 to R4, in `docs/rl-plan.md`. R1 is built: a toy
+environment and `flywheel rl-check`, which needs no GPU. The first real target
+is a small change checker trained on the history of public repositories
+(`configs/change-check.yaml`), tested on one it never trains on.
+
 ## Found along the way (2026-12-10)
 
 - Thinking models (qwen3, gemma4) spend a short max_tokens thinking and

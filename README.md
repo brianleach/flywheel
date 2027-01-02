@@ -77,7 +77,8 @@ stops the gate with the row's key and the end of stderr, rather than scoring
 the row as zero. The command runs after the model server has stopped, so it
 has the machine to itself.
 
-See `docs/roadmap.md` for where the project is going.
+See `docs/roadmap.md` for where the project is going, and `docs/rl-plan.md`
+for training from rewards instead of answers, which has only just started.
 
 ## Serving a live site
 

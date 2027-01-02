@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from flywheel import preflight
+from flywheel.backends import get_backend
 from flywheel.config import Config, FileSource
 from flywheel.evalset import load_eval
 from flywheel.tasks import get_task
@@ -63,7 +64,7 @@ def checks(config: Config) -> list[tuple[bool, str]]:
     for port in (config.serve.port, backend_port):
         ok = port_free(port)
         results.append((ok, f"port {port} on 127.0.0.1 " + ("free" if ok else "in use")))
-    blocking, warnings = preflight.problems(config.root / "runs")
+    blocking, warnings = preflight.problems(config.root / "runs", get_backend(config))
     results += [(False, b) for b in blocking] + [(True, f"warning: {w}") for w in warnings]
     results.append((True, f"data_policy {config.data_policy}"))
     return results

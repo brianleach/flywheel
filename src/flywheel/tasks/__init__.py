@@ -8,6 +8,11 @@ TASKS: dict[str, type[Task]] = {"lora-llm": LoraLLM}
 
 
 def get_task(name: str) -> Task:
+    if name == "rl-env":
+        raise NotImplementedError(
+            "the stages cannot run task rl-env yet; `flywheel rl-check` is what is built "
+            "(docs/rl-plan.md)"
+        )
     try:
         return TASKS[name]()
     except KeyError:

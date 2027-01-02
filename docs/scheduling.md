@@ -25,6 +25,10 @@ always finds the GPU free. `flywheel stop` is the backstop.
 - Train refuses to start while any flywheel model server is up, or while
   ollama has a model loaded. Set `labeler.teacher.unload_ollama: true` so
   the label stage unloads its teacher when it is done.
+- Train, the gate and `rl-signal` refuse to start while any other program
+  holds GPU memory, and name it. The ROCm driver or `nvidia-smi` says which;
+  the mlx backend does not check. A program that uses the GPU only through
+  Vulkan is not seen.
 - Serve refuses to start while a training run is in progress, so a long
   night run that overruns 08:00 keeps the GPU; serve starts the next day.
 - Every stage is idempotent: a night with no new traffic trains nothing, and

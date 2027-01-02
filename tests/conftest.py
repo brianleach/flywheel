@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from flywheel import backends
 from flywheel.config import load_config
 from flywheel.stages import Context
 
@@ -16,6 +17,12 @@ def write_jsonl(path: Path, rows: list[dict]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
     return path
+
+
+@pytest.fixture(autouse=True)
+def idle_gpu(tmp_path, monkeypatch):
+    """Unit tests must pass while this machine's own GPU is busy."""
+    monkeypatch.setattr(backends, "KFD_PROCESSES", tmp_path / "kfd")
 
 
 @pytest.fixture
