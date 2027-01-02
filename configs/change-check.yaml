@@ -1,0 +1,37 @@
+# A small change checker built from the history of public repositories: does a
+# change do what its description says, and nothing else? docs/rl-plan.md has
+# the background and the commands that fetch and prepare the data.
+name: change-check
+task: lora-llm
+data_policy: local-only
+base_model: Qwen/Qwen3-0.6B
+chat_template_kwargs:
+  enable_thinking: false
+sources:
+  - type: file
+    path: data-in/change-check/train.jsonl
+train:
+  # FLYWHEEL_BACKEND and FLYWHEEL_PYTHON set these per machine.
+  backend: torch
+  env:
+    PYTORCH_ALLOC_CONF: expandable_segments:True
+  hyperparameters:
+    rank: 16
+    alpha: 32
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+    learning_rate: 1.0e-4
+    epochs: 1
+    batch_size: 1
+    grad_accum: 8
+    max_seq_len: 5120
+    save_steps: 10
+eval:
+  path: data-in/change-check/eval.jsonl
+  # The answer is one word. Saying the same word to every row scores 0.5, and
+  # checking only for a source file scores 0.66.
+  metric: exact
+  max_tokens: 8
+gate:
+  margin: 0.01
+serve:
+  port: 8320

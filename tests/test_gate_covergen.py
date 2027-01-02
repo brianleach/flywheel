@@ -42,7 +42,7 @@ def test_generate_resumes_and_only_answers_the_missing_rows(ctx, monkeypatch):
         def __exit__(self, *exc):
             return False
 
-    monkeypatch.setattr(gate_module, "get_backend", lambda cfg: "backend")
+    monkeypatch.setattr(gate_module, "get_backend", lambda cfg: SimpleNamespace(gpu_pids=list))
     monkeypatch.setattr(gate_module, "ModelServer", FakeServer)
     monkeypatch.setattr(
         gate_module,

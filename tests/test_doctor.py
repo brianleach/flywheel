@@ -13,7 +13,7 @@ from flywheel.starter import write_starter
 
 @pytest.fixture
 def quiet_box(monkeypatch):
-    monkeypatch.setattr(preflight, "problems", lambda runs: ([], []))
+    monkeypatch.setattr(preflight, "problems", lambda runs, backend: ([], []))
 
 
 def fake_probe(monkeypatch, returncode=0, stdout="gpu 7.2", stderr=""):

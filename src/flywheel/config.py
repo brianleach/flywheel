@@ -242,6 +242,39 @@ class Serve(Strict):
         return self
 
 
+class SeedRange(Strict):
+    start: int = Field(ge=0)
+    count: int = Field(gt=0)
+
+    def seeds(self) -> range:
+        return range(self.start, self.start + self.count)
+
+
+class RL(Strict):
+    """Task rl-env: the model learns from rewards in an environment. Only
+    `flywheel rl-check` reads this so far; docs/rl-plan.md has the rest."""
+
+    environment: Literal["grid"]
+    """A built-in environment; see `flywheel.envs`."""
+    base_url: str | None = None
+    """An environment server. Not built yet; the data policy already covers it."""
+    train_seeds: SeedRange
+    eval_seeds: SeedRange
+    """Held out for the gate. Never played in training."""
+    group_size: int = Field(8, ge=2)
+    """Episodes played per training seed and compared with each other."""
+    max_no_signal: float = Field(0.5, ge=0, lt=1)
+    """Largest share of groups that may have no spread in reward. GRPO learns
+    nothing from a group whose episodes all earn the same."""
+
+    @model_validator(mode="after")
+    def _eval_seeds_held_out(self):
+        train, held_out = self.train_seeds.seeds(), self.eval_seeds.seeds()
+        if train.start < held_out.stop and held_out.start < train.stop:
+            raise ValueError("rl.train_seeds and rl.eval_seeds overlap; held-out seeds never train")
+        return self
+
+
 class Scoreboard(Strict):
     hourly_rate: float = 0.76
     """Rental-equivalent dollars per busy hour."""
@@ -252,7 +285,7 @@ class Scoreboard(Strict):
 
 class Config(Strict):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]*$")
-    task: Literal["lora-llm"] = "lora-llm"
+    task: Literal["lora-llm", "rl-env"] = "lora-llm"
     data_policy: DataPolicy = "local-only"
     base_model: str
     chat_template_kwargs: dict = {}
@@ -263,11 +296,31 @@ class Config(Strict):
     sources: list[Source]
     labeler: Labeler = Labeler()
     train: Train
-    eval: Eval
+    eval: Eval | None = None
+    """Required, except for task rl-env, which is scored on rl.eval_seeds."""
     traffic_eval: TrafficEval | None = None
+    rl: RL | None = None
+    """Task rl-env only."""
     gate: Gate = Gate()
     serve: Serve = Serve()
     scoreboard: Scoreboard = Scoreboard()
+
+    @model_validator(mode="after")
+    def _sections_fit_the_task(self):
+        if self.task != "rl-env":
+            if self.eval is None:
+                raise ValueError(f"task {self.task} needs eval")
+            if self.rl is not None:
+                raise ValueError(f"task {self.task} does not use rl; set task: rl-env")
+            return self
+        if self.rl is None:
+            raise ValueError("task rl-env needs rl")
+        if self.sources or self.eval or self.traffic_eval:
+            raise ValueError(
+                "task rl-env trains on rl.train_seeds and is scored on rl.eval_seeds; "
+                "leave sources empty and remove eval and traffic_eval"
+            )
+        return self
 
     @model_validator(mode="after")
     def _local_only(self):
@@ -275,8 +328,9 @@ class Config(Strict):
             return self
         urls = {
             "teacher labeler": self.labeler.teacher and self.labeler.teacher.base_url,
-            "judge": self.eval.judge and self.eval.judge.base_url,
+            "judge": self.eval and self.eval.judge and self.eval.judge.base_url,
             "traffic judge": self.traffic_eval and self.traffic_eval.judge.base_url,
+            "environment": self.rl and self.rl.base_url,
             "ollama engine": self.serve.ollama and self.serve.ollama.base_url,
             "traffic log sink": self.serve.log.sink if _is_url(self.serve.log.sink) else None,
         }
@@ -328,7 +382,8 @@ def load_config(path: Path) -> Config:
     for i, source in enumerate(config.sources):
         if isinstance(source, FileSource):
             config.sources[i] = FileSource(type="file", path=_resolve(base, source.path))
-    config.eval.path = _resolve(base, config.eval.path)
+    if config.eval is not None:
+        config.eval.path = _resolve(base, config.eval.path)
     if config.serve.ollama is not None:
         config.serve.ollama.llama_cpp = _resolve(base, config.serve.ollama.llama_cpp)
         config.serve.ollama.quantize = _resolve(base, config.serve.ollama.quantize)

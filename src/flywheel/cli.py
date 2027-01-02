@@ -293,6 +293,62 @@ def doctor(config: ConfigOpt) -> None:
         raise typer.Exit(1)
 
 
+@app.command("rl-check")
+def rl_check(
+    config: ConfigOpt,
+    groups: Annotated[int, typer.Option("--groups", min=2, help="Training seeds to play")] = 200,
+) -> None:
+    """Task rl-env: check that the reward can teach anything, before training.
+    Plays a random and a scripted player. Needs no model and no GPU."""
+    from flywheel.rl import check_reward, make_environment, training_seeds
+
+    cfg = load_config(config)
+    if cfg.rl is None:
+        raise typer.BadParameter(f"{config} has no rl section")
+    seeds = training_seeds(cfg, groups)
+    check = check_reward(make_environment(cfg), seeds, cfg.rl.group_size, cfg.rl.max_no_signal)
+    typer.echo(check.render())
+    problems = check.problems()
+    for problem in problems:
+        typer.echo(f"FIX  {problem}")
+    if problems:
+        raise typer.Exit(1)
+    typer.echo("ok   the reward separates good play from random play")
+
+
+@app.command("rl-signal")
+def rl_signal(
+    config: ConfigOpt,
+    ref: Annotated[
+        str | None, typer.Option("--ref", help="Model to sample (default: champion)")
+    ] = None,
+    groups: Annotated[int, typer.Option("--groups", min=1, help="Training rows to ask")] = 40,
+    samples: Annotated[int, typer.Option("--samples", min=2, help="Answers to each row")] = 8,
+    temperature: Annotated[float, typer.Option("--temperature", min=0.01)] = 1.0,
+    reason: Annotated[
+        bool, typer.Option("--reason", help="Ask for a short reason before the answer")
+    ] = False,
+    by: Annotated[
+        str | None, typer.Option("--by", help="Row field to report on separately, such as kind")
+    ] = None,
+    max_no_signal: Annotated[float, typer.Option("--max-no-signal", min=0, max=1)] = 0.5,
+) -> None:
+    """Ask a model each training row several times and score the answers, to see
+    whether RL has anything to learn from. Needs a GPU; trains nothing."""
+    from flywheel.rl_signal import Sampling, check_signal
+
+    ctx = _context(config)
+    sampling = Sampling(groups, samples, temperature, reason, by)
+    check = check_signal(ctx, ref or ctx.registry.champion(ctx.config.name), sampling)
+    typer.echo(check.render())
+    problems = check.problems(max_no_signal)
+    for problem in problems:
+        typer.echo(f"FIX  {problem}")
+    if problems:
+        raise typer.Exit(1)
+    typer.echo("ok   answers to the same row differ in score, so RL has something to compare")
+
+
 @app.command()
 def init(
     name: Annotated[str, typer.Argument(help="Model name: lowercase letters, digits, - and _")],

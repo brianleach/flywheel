@@ -42,6 +42,11 @@ uv run flywheel run --config configs/smoke.yaml --stage all
 - `src/flywheel/tasks/`: task types (`lora-llm` today). Stages call only the
   `Task` interface, so a new task type is a new module, not a stage change.
 - `src/flywheel/backends/`: trainer and server backends (`mlx`, `torch`).
+- `src/flywheel/envs/`, `src/flywheel/rl.py`: environments for RL and the
+  reward check. `envs/` imports only the standard library. The stages do not
+  run RL yet; `docs/rl-plan.md` has the plan.
+- `src/flywheel/rl_signal.py`: samples a model on training rows to see whether
+  RL has anything to learn from.
 - `src/flywheel/registry.py`: the SQLite run registry and scoreboard.
 - `src/flywheel/policy.py`: the `data_policy` checks.
 

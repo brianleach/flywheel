@@ -198,14 +198,14 @@ def train(ctx: Context) -> dict:
                 )
                 return {"run": None, "skipped": True}
 
+    backend = get_backend(cfg)
     if cfg.train.preflight:
-        blocking, warnings = preflight.problems(cfg.root / "runs")
+        blocking, warnings = preflight.problems(cfg.root / "runs", backend)
         for w in warnings:
             ctx.log(f"train: warning: {w}")
         if blocking:
             raise RuntimeError("train preflight: " + "; ".join(blocking))
 
-    backend = get_backend(cfg)
     run_dir = cfg.artifacts_dir / "runs" / rid
     train_rows, valid_rows = split(ctx, rows)
     # A resumed run keeps the step count it started with: the cosine schedule

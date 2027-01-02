@@ -79,6 +79,25 @@ def answers_path(ctx: Context, ref: str, evals: EvalSet) -> Path:
     return ctx.config.runs_dir / "gate" / f"{ref}-{evals.hash}.jsonl"
 
 
+def server_for(ctx: Context, ref: str, folder: str = "gate") -> ModelServer:
+    """A server for `ref`, not started yet; its log goes under runs/<model>/<folder>."""
+    cfg = ctx.config
+    if servers := preflight.running_servers(cfg.root / "runs"):
+        raise RuntimeError(f"stop the running model server first ({servers[0]})")
+    backend = get_backend(cfg)
+    if users := preflight.gpu_users(backend):
+        raise RuntimeError(f"the GPU is in use by {', '.join(users)}; wait for it or stop it first")
+    return ModelServer(
+        backend,
+        adapter_for(ctx, ref),
+        "127.0.0.1",
+        cfg.serve.backend_port or cfg.serve.port + 1,
+        ref,
+        cfg.runs_dir / folder / f"server-{ref}.log",
+        cfg.serve.startup_timeout_s,
+    )
+
+
 def generate(ctx: Context, ref: str, evals: EvalSet) -> list[str]:
     """Answers from `ref` for every eval row, resuming from earlier answers."""
     path = answers_path(ctx, ref, evals)
@@ -86,18 +105,7 @@ def generate(ctx: Context, ref: str, evals: EvalSet) -> list[str]:
     keys = [ctx.task.key(r) for r in evals.rows]
     if any(k not in done for k in keys):
         cfg = ctx.config
-        if servers := preflight.running_servers(cfg.root / "runs"):
-            raise RuntimeError(f"stop the running model server first ({servers[0]})")
-        port = cfg.serve.backend_port or cfg.serve.port + 1
-        server = ModelServer(
-            get_backend(cfg),
-            adapter_for(ctx, ref),
-            "127.0.0.1",
-            port,
-            ref,
-            cfg.runs_dir / "gate" / f"server-{ref}.log",
-            cfg.serve.startup_timeout_s,
-        )
+        server = server_for(ctx, ref)
         path.parent.mkdir(parents=True, exist_ok=True)
         with server, open(path, "a") as out:
             client = ChatClient(

@@ -1,0 +1,17 @@
+# Reinforcement learning on a small built-in grid game. So far only the reward
+# check runs, with no GPU, download or network; docs/rl-plan.md has the rest:
+#   uv run flywheel rl-check -c configs/rl-grid.yaml
+name: rl-grid
+task: rl-env
+data_policy: local-only
+base_model: Qwen/Qwen2.5-0.5B-Instruct
+sources: []  # the rows are the training seeds
+train:
+  backend: torch
+rl:
+  environment: grid
+  train_seeds: {start: 0, count: 2000}
+  # Held out for the gate. A config whose ranges overlap does not load.
+  eval_seeds: {start: 1000000, count: 200}
+  group_size: 8
+  max_no_signal: 0.5

@@ -23,6 +23,9 @@ class FakeBackend:
         self.seconds = seconds
         self.calls = []
 
+    def gpu_pids(self):
+        return []
+
     def steps(self, train_rows):
         return 100
 

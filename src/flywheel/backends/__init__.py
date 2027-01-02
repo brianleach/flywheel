@@ -20,6 +20,7 @@ from pathlib import Path
 from flywheel.config import Config
 
 WORKER = Path(__file__).parent / "torch_worker.py"
+KFD_PROCESSES = Path("/sys/class/kfd/kfd/proc")
 MLX_PROGRESS = re.compile(r"^\s*\d+\s+(val\s+)?[\d.]+\s|Iter \d+")
 
 
@@ -36,6 +37,11 @@ class Backend(ABC):
 
     def env(self) -> dict[str, str]:
         return {**os.environ, **self.config.train.env}
+
+    def gpu_pids(self) -> list[int]:
+        """Processes holding GPU memory, whoever started them. Empty when this
+        machine cannot say."""
+        return []
 
     def steps(self, train_rows: int) -> int:
         hp = self.config.train.hyperparameters
@@ -87,6 +93,19 @@ class TorchBackend(Backend):
     """transformers + PEFT on ROCm or CUDA torch."""
 
     name = "torch"
+
+    def gpu_pids(self) -> list[int]:
+        """From the ROCm kernel driver, which lists a process once it opens the
+        GPU, so one that holds no memory is left out."""
+        pids = []
+        for process in KFD_PROCESSES.glob("[0-9]*"):
+            try:
+                used = sum(int(f.read_text()) for f in process.glob("vram_*"))
+            except OSError:  # it exited while being read
+                continue
+            if used > 0:
+                pids.append(int(process.name))
+        return sorted(pids)
 
     def spec(self, **extra) -> dict:
         return {
@@ -258,6 +277,14 @@ class CudaBackend(TorchBackend):
     """
 
     name = "cuda"
+
+    def gpu_pids(self) -> list[int]:
+        command = ["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"]
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        return sorted({int(line) for line in out.stdout.split() if line.isdigit()})
 
     def server_command(self, adapter: Path | None, host: str, port: int, name: str) -> list[str]:
         if self.config.serve.engine == "vllm":
